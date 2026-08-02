@@ -36,8 +36,8 @@ const COMMANDS = [
 
 const AUTH_SUBS = ['status', 'whoami', 'login', 'logout'];
 const AUTH_LOGIN_FLAGS = ['--passkey', '--magic'];
-const QSO_SUBS = ['list', 'view', 'open', 'cfm', 'add', 'edit'];
-const EQUIPMENT_SUBS = ['list', 'view', 'open', 'add', 'edit', 'activate', 'deactivate'];
+const QSO_SUBS = ['list', 'view', 'open', 'cfm', 'add', 'new', 'edit'];
+const EQUIPMENT_SUBS = ['list', 'view', 'open', 'add', 'new', 'edit', 'activate', 'deactivate'];
 const PATH_COMMANDS = new Set(['ls', 'cd', 'cat', 'open']);
 
 function filterByPrefix(list: readonly string[], prefix: string): string[] {
@@ -153,12 +153,12 @@ function helpText() {
 		'qso view <alias-or-id>       Print QSO JSON',
 		'qso open <alias-or-id>       Open QSO in browser',
 		'qso cfm <code>               Open QSL confirmation page',
-		'qso add                      Open new QSO form (admin)',
+		'qso add | new                Open new QSO form (admin)',
 		'qso edit <id>                Open edit form (admin)',
 		'equipment list               List equipment',
 		'equipment view <alias-or-id> Print equipment JSON',
 		'equipment open <alias-or-id> Open equipment in browser',
-		'equipment add                Open new equipment form (admin)',
+		'equipment add | new          Open new equipment form (admin)',
 		'equipment edit <id>          Open edit form (admin)',
 		'equipment activate <id>      Mark active (admin)',
 		'equipment deactivate <id>    Mark inactive (admin)'
@@ -433,7 +433,7 @@ export function createStationOS({
 			return;
 		}
 
-		if (action === 'add') {
+		if (action === 'add' || action === 'new') {
 			const error = ensureAdmin(adapters);
 			if (error) {
 				emitLine(error);
@@ -508,7 +508,7 @@ export function createStationOS({
 			return;
 		}
 
-		if (action === 'add') {
+		if (action === 'add' || 'new') {
 			const error = ensureAdmin(adapters);
 			if (error) {
 				emitLine(error);
