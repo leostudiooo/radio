@@ -508,7 +508,7 @@ export function createStationOS({
 			return;
 		}
 
-		if (action === 'add' || 'new') {
+		if (action === 'add' || action === 'new') {
 			const error = ensureAdmin(adapters);
 			if (error) {
 				emitLine(error);
