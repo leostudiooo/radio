@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { supabase } from '$lib/supabase';
+	import { authStore } from '$lib/ui/stores/auth.svelte';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { settingsStore } from '$lib/ui/stores/settings.svelte';
 	import { toastStore } from '$lib/ui/stores/toast.svelte';
@@ -134,6 +135,11 @@
 
 	async function handleImport() {
 		if (importing) return;
+		const profileId = authStore.user?.id;
+		if (!profileId) {
+			toastStore.error(t.common.error);
+			return;
+		}
 		importing = true;
 		importProcessed = 0;
 		importController = new AbortController();
@@ -143,6 +149,7 @@
 				'import ADIF',
 				(operationSignal) =>
 					bulkCreateQSOs(supabase, parsedQSOs, {
+						profileId,
 						signal: operationSignal,
 						onProgress: (processed) => {
 							importProcessed = processed;
@@ -256,7 +263,7 @@
 
 	{#if activeTab === 'import'}
 		<div class="mb-[var(--space-6)] flex gap-[var(--space-2)]">
-			{#each [['upload', t.adif.importStep1], ['preview', t.adif.importStep2], ['result', t.adif.importStep3]] as [step, label], i}
+			{#each [['upload', t.adif.importStep1], ['preview', t.adif.importStep2], ['result', t.adif.importStep3]] as [step, label], i (step)}
 				<div class="flex items-center gap-[var(--space-2)]">
 					<span
 						class="inline-flex h-6 w-6 items-center justify-center font-medium text-[var(--text-aux)]"
@@ -344,7 +351,7 @@
 						<ul
 							class="flex flex-col gap-[var(--space-1)] text-[var(--color-status-invalid)] text-[var(--text-body)]"
 						>
-							{#each importErrorDetails as detail}
+							{#each importErrorDetails as detail, i (i)}
 								<li>{detail}</li>
 							{/each}
 						</ul>

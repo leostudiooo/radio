@@ -117,6 +117,7 @@ const qso = {
 	confirmation: 'Confirmation',
 	confirmationPageUrl: 'Write this fixed confirmation URL and the code on the paper card:',
 	validation: {
+		profileId: { REQUIRED: 'Authentication is required' },
 		callsign: { INVALID_FORMAT: 'Invalid callsign format', REQUIRED: 'Callsign is required' },
 		band: { INVALID_BAND: 'Invalid band', REQUIRED: 'Band is required' },
 		freq: { INVALID_FORMAT: 'Invalid frequency' },

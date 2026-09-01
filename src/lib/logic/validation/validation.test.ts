@@ -3,6 +3,7 @@ import type { QSOInsert } from '$lib/logic/types/qso';
 import {
 	validateBand,
 	validateCallsign,
+	defaultRSTForMode,
 	validateGridSquare,
 	validateQSO,
 	validateRST
@@ -56,6 +57,8 @@ describe('QSO validation helpers', () => {
 		expect(validateCallsign('VK2XYZ/P')).toBe(true);
 		expect(validateCallsign('N0CALL/M')).toBe(true);
 		expect(validateCallsign('W1AW/MM')).toBe(true);
+		expect(validateCallsign('DU1/NF0O')).toBe(true);
+		expect(validateCallsign('DU1/NF0O/P')).toBe(true);
 	});
 
 	it('rejects malformed or out-of-range callsigns', () => {
@@ -86,6 +89,14 @@ describe('QSO validation helpers', () => {
 		expect(validateRST('599', 'CW')).toBe(true);
 		expect(validateRST('59', 'CW')).toBe(false);
 		expect(validateRST('599', 'FT8')).toBe(true);
+		expect(validateRST('-9', 'FT8')).toBe(true);
+		expect(validateRST('-09', 'FT8')).toBe(true);
+		expect(validateRST('+05', 'FT8')).toBe(true);
+		expect(validateRST('+00', 'FT8')).toBe(true);
+		expect(validateRST('1', 'FT8')).toBe(true);
+		expect(validateRST('-51', 'FT8')).toBe(false);
+		expect(validateRST('+50', 'FT8')).toBe(false);
+		expect(validateRST('-9', 'CW')).toBe(false);
 		expect(validateRST('59+', 'SSB')).toBe(true);
 		expect(validateRST('59+10', 'FM')).toBe(true);
 		expect(validateRST('59+20', 'AM')).toBe(true);
@@ -95,18 +106,26 @@ describe('QSO validation helpers', () => {
 		expect(validateRST('599+15', 'FT8')).toBe(true);
 	});
 
+	it('returns mode-appropriate default reports', () => {
+		expect(defaultRSTForMode('SSB')).toBe('59');
+		expect(defaultRSTForMode('DV')).toBe('59');
+		expect(defaultRSTForMode('CW')).toBe('599');
+		expect(defaultRSTForMode('FT8')).toBe('+00');
+	});
+
 	it('accepts a complete valid QSO', () => {
 		expect(validateQSO(createQSO())).toEqual({ valid: true, errors: [] });
 	});
 
 	it('returns required field errors for missing core fields and missing band/frequency', () => {
 		const result = validateQSO(
-			createQSO({ callsign: '', time_on: '', band: undefined, freq: undefined })
+			createQSO({ profile_id: '', callsign: '', time_on: '', band: undefined, freq: undefined })
 		);
 
 		expect(result.valid).toBe(false);
 		expect(result.errors).toEqual(
 			expect.arrayContaining([
+				{ field: 'profileId', code: 'REQUIRED' },
 				{ field: 'callsign', code: 'REQUIRED' },
 				{ field: 'timeOn', code: 'REQUIRED' },
 				{ field: 'band', code: 'REQUIRED' }

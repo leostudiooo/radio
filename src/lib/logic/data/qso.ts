@@ -195,7 +195,11 @@ export async function deleteQSO(supabase: SupabaseClient, id: string): Promise<s
 export async function bulkCreateQSOs(
 	supabase: SupabaseClient,
 	qsos: QSOInsert[],
-	options: { signal?: AbortSignal; onProgress?: (processed: number, total: number) => void } = {}
+	options: {
+		profileId?: string;
+		signal?: AbortSignal;
+		onProgress?: (processed: number, total: number) => void;
+	} = {}
 ): Promise<{
 	success: QSO[];
 	errors: Array<{
@@ -215,11 +219,12 @@ export async function bulkCreateQSOs(
 		if (options.signal?.aborted) {
 			throw new AppError('unknown', 'import ADIF', 'ADIF import cancelled');
 		}
+		const qsoForCreate = options.profileId ? { ...qso, profile_id: options.profileId } : qso;
 		try {
-			success.push(await createQSO(supabase, qso, options.signal));
+			success.push(await createQSO(supabase, qsoForCreate, options.signal));
 		} catch (error) {
 			const appError = toAppError(error, 'import QSO');
-			errors.push({ qso, error: appError.message, kind: appError.kind });
+			errors.push({ qso: qsoForCreate, error: appError.message, kind: appError.kind });
 		}
 		options.onProgress?.(index + 1, qsos.length);
 	}

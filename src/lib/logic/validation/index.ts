@@ -2,7 +2,11 @@ import type { QSOInsert, ValidationResult } from '$lib/logic/types/qso';
 import { BANDS, MODES } from '$lib/logic/types/qso';
 import { isValid as dfnsIsValid, parseISO } from 'date-fns';
 
-const PHONE_MODES = new Set(['SSB', 'FM', 'AM']);
+const PHONE_MODES = new Set(['SSB', 'FM', 'AM', 'DV']);
+const SIGNAL_REPORT_MODES = new Set(['FT8', 'FT4', 'JT65', 'JS8']);
+const BASE_CALLSIGN_PATTERN = /^[A-Z0-9]{1,3}\d[A-Z0-9]{1,4}$/;
+const PORTABLE_PREFIX_PATTERN = /^[A-Z0-9]{1,4}\d[A-Z0-9]{0,4}$/;
+const PORTABLE_SUFFIXES = new Set(['P', 'M', 'MM']);
 
 function normalize(value: string): string {
 	return value.trim().toUpperCase();
@@ -28,7 +32,36 @@ export function validateCallsign(callsign: string): boolean {
 		return false;
 	}
 
-	return /^[A-Z0-9]{1,3}\d[A-Z0-9]{1,4}(?:\/(?:P|M|MM))?$/.test(normalized);
+	const parts = normalized.split('/');
+
+	if (parts.some((part) => !part || !/^[A-Z0-9]+$/.test(part))) {
+		return false;
+	}
+
+	if (parts.length === 1) {
+		return BASE_CALLSIGN_PATTERN.test(parts[0]);
+	}
+
+	if (parts.length === 2) {
+		const [first, second] = parts;
+
+		return (
+			(BASE_CALLSIGN_PATTERN.test(first) && PORTABLE_SUFFIXES.has(second)) ||
+			(PORTABLE_PREFIX_PATTERN.test(first) && BASE_CALLSIGN_PATTERN.test(second))
+		);
+	}
+
+	if (parts.length === 3) {
+		const [prefix, base, suffix] = parts;
+
+		return (
+			PORTABLE_PREFIX_PATTERN.test(prefix) &&
+			BASE_CALLSIGN_PATTERN.test(base) &&
+			PORTABLE_SUFFIXES.has(suffix)
+		);
+	}
+
+	return false;
 }
 
 export function validateGridSquare(grid: string): boolean {
@@ -43,6 +76,10 @@ export function validateRST(rst: string, mode: string): boolean {
 	const normalizedMode = normalize(mode);
 	const value = rst.trim();
 
+	if (SIGNAL_REPORT_MODES.has(normalizedMode) && isValidSignalReport(value)) {
+		return true;
+	}
+
 	if (PHONE_MODES.has(normalizedMode)) {
 		return /^[1-5][1-9](?:[1-9])?(?:\+\d{0,3})?$/.test(value);
 	}
@@ -50,8 +87,31 @@ export function validateRST(rst: string, mode: string): boolean {
 	return /^[1-5][1-9][1-9](?:\+\d{0,3})?$/.test(value);
 }
 
+function isValidSignalReport(value: string): boolean {
+	if (!/^[+-]?\d{1,2}$/.test(value)) {
+		return false;
+	}
+
+	const report = Number(value);
+	return Number.isInteger(report) && report >= -50 && report <= 49;
+}
+
+export function defaultRSTForMode(mode: string): string {
+	const normalizedMode = normalize(mode);
+
+	if (SIGNAL_REPORT_MODES.has(normalizedMode)) {
+		return '+00';
+	}
+
+	return PHONE_MODES.has(normalizedMode) ? '59' : '599';
+}
+
 export function validateQSO(qso: QSOInsert): ValidationResult {
 	const errors: ValidationResult['errors'] = [];
+
+	if (!qso.profile_id?.trim()) {
+		errors.push({ field: 'profileId', code: 'REQUIRED' });
+	}
 
 	if (!qso.callsign?.trim()) {
 		errors.push({ field: 'callsign', code: 'REQUIRED' });

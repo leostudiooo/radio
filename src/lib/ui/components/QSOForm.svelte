@@ -5,7 +5,7 @@
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { settingsStore } from '$lib/ui/stores/settings.svelte';
 	import { BANDS, MODES, CONTINENTS, ADIF_QSL_STATUS } from '$lib/logic/types/qso';
-	import { validateQSO } from '$lib/logic/validation';
+	import { defaultRSTForMode, validateQSO } from '$lib/logic/validation';
 	import { lookupCallsign } from '$lib/logic/data/callsign';
 	import { bandFromFrequency, canReplaceWithLookup } from '$lib/logic/utils';
 	import type { QSO, QSOInsert, ValidationResult } from '$lib/logic/types/qso';
@@ -62,7 +62,6 @@
 		ondelete
 	}: Props = $props();
 
-	const PHONE_MODES = new Set(['SSB', 'FM', 'AM']);
 	const BAND_FREQ: Record<string, number> = {
 		'160m': 1.85,
 		'80m': 3.75,
@@ -83,10 +82,6 @@
 
 	function utcNow(): string {
 		return new Date().toISOString().slice(0, 19) + 'Z';
-	}
-
-	function defaultRST(mode: string): string {
-		return PHONE_MODES.has(mode) ? '59' : '599';
 	}
 
 	function initialTimeOn(): string {
@@ -609,11 +604,11 @@
 			const prevMode = qsoMode;
 			qsoMode = value;
 			saved = false;
-			if (prevMode === '' || rstSent === defaultRST(prevMode)) {
-				rstSent = defaultRST(value);
+			if (prevMode === '' || rstSent === defaultRSTForMode(prevMode)) {
+				rstSent = defaultRSTForMode(value);
 			}
-			if (prevMode === '' || rstRcvd === defaultRST(prevMode)) {
-				rstRcvd = defaultRST(value);
+			if (prevMode === '' || rstRcvd === defaultRSTForMode(prevMode)) {
+				rstRcvd = defaultRSTForMode(value);
 			}
 		} else {
 			qsoMode = value;

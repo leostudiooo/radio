@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { QSO, QSOInsert } from '$lib/logic/types/qso';
+import { validateQSO } from '$lib/logic/validation';
 import { ADIF_TO_DB_MAP, DB_TO_ADIF_MAP, exportADIF, parseADIF } from './index';
 
 function fixture(name: string): string {
@@ -61,6 +62,17 @@ describe('parseADIF', () => {
 		const qsos = parseADIF(fixture('multimode.adi'));
 
 		expect(qsos.map((qso) => qso.mode)).toEqual(['SSB', 'CW', 'FT8']);
+	});
+
+	it('parses standard FT8 signal reports that pass QSO validation', () => {
+		const qsos = parseADIF(
+			'<EOH><CALL:6>BH3HAO<QSO_DATE:8>20260901<TIME_ON:6>071603<MODE:3>FT8<FREQ:9>14.075000<BAND:3>20m<RST_SENT:2>-9<RST_RCVD:3>-11<EOR><CALL:8>DU1/NF0O<QSO_DATE:8>20260901<TIME_ON:6>072800<MODE:3>FT8<FREQ:9>14.075000<BAND:3>20m<RST_SENT:3>+05<RST_RCVD:1>1<EOR>'
+		);
+
+		expect(qsos.map((qso) => validateQSO({ ...qso, profile_id: 'profile-1' }))).toEqual([
+			{ valid: true, errors: [] },
+			{ valid: true, errors: [] }
+		]);
 	});
 
 	it('parses minimal fixture with required fields only', () => {

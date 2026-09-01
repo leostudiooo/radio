@@ -117,6 +117,7 @@ const qso = {
 	confirmation: '确认状态',
 	confirmationPageUrl: '请将此固定确认网址和验证码写在纸卡上：',
 	validation: {
+		profileId: { REQUIRED: '需要先登录' },
 		callsign: { INVALID_FORMAT: '呼号格式无效', REQUIRED: '呼号为必填项' },
 		band: { INVALID_BAND: '波段无效', REQUIRED: '波段为必填项' },
 		freq: { INVALID_FORMAT: '频率格式无效' },

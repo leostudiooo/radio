@@ -222,6 +222,23 @@ describe('QSO data helpers', () => {
 		});
 	});
 
+	it('bulk create applies the current profile id before validation and insert', async () => {
+		const qso = createQSORecord();
+		const query = new QueryMock<QSO>({ data: qso, error: null });
+		const supabase = createSupabase(query);
+		const imported = createQSOInsert({
+			profile_id: '',
+			mode: 'FT8',
+			rst_sent: '-9',
+			rst_rcvd: '+05'
+		});
+
+		await expect(bulkCreateQSOs(supabase, [imported], { profileId: 'profile-1' })).resolves.toEqual(
+			{ success: [qso], errors: [] }
+		);
+		expect(query.insert).toHaveBeenCalledWith({ ...imported, profile_id: 'profile-1' });
+	});
+
 	it('computes aggregate QSO statistics', async () => {
 		const rows = [
 			createQSORecord({ callsign: 'K1ABC', country: 'United States', grid_square: 'FN31' }),

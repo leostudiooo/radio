@@ -251,6 +251,7 @@ export type BaseTranslation = {
 		confirmation: string;
 		confirmationPageUrl: string;
 		validation: {
+			profileId: { REQUIRED?: string };
 			callsign: { INVALID_FORMAT?: string; REQUIRED?: string };
 			band: { INVALID_BAND?: string; REQUIRED?: string };
 			freq: { INVALID_FORMAT?: string };
