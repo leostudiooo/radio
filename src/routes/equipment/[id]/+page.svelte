@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
 	import { supabase } from '$lib/supabase';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
@@ -26,7 +27,6 @@
 	const t = $derived(localeStore.translation);
 	const id = $derived($page.params.id!);
 
-	let equipment: Equipment | null = $state(null);
 	let loading = $state(true);
 	let notFound = $state(false);
 	let loadError = $state(false);
@@ -43,7 +43,6 @@
 	let showDeleteConfirm = $state(false);
 
 	function populateForm(data: Equipment) {
-		equipment = data;
 		name = data.name ?? '';
 		type = data.type ?? '';
 		manufacturer = data.manufacturer ?? '';
@@ -92,8 +91,8 @@
 				})
 			);
 			toastStore.success(t.equipment.equipmentSaved);
-			goto('/equipment');
-		} catch (error) {
+			void goto(resolve('/equipment'));
+		} catch {
 			toastStore.error(t.equipment.saveFailed);
 		} finally {
 			submitting = false;
@@ -104,7 +103,7 @@
 		try {
 			await runAuthenticated(supabase, 'delete equipment', () => deleteEquipment(supabase, id));
 			toastStore.success(t.common.success);
-			goto('/equipment');
+			void goto(resolve('/equipment'));
 		} catch (error) {
 			toastStore.error(t.equipment.saveFailed);
 			throw error;
@@ -198,7 +197,9 @@
 						{t.common.save}
 					{/if}
 				</Button>
-				<Button variant="ghost" onclick={() => goto('/equipment')}>{t.common.cancel}</Button>
+				<Button variant="ghost" onclick={() => goto(resolve('/equipment'))}
+					>{t.common.cancel}</Button
+				>
 			</div>
 		</form>
 

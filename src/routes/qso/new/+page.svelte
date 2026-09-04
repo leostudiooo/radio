@@ -4,7 +4,7 @@
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { toastStore } from '$lib/ui/stores/toast.svelte';
 	import { authStore } from '$lib/ui/stores/auth.svelte';
-	import { createQSO, getQSOs } from '$lib/logic/data/qso';
+	import { createQSO, getQSOCallsignHistory, getQSOs } from '$lib/logic/data/qso';
 	import { getEquipment } from '$lib/logic/data/equipment';
 	import { runAuthenticated } from '$lib/logic/auth';
 	import type { QSO, QSOInsert } from '$lib/logic/types/qso';
@@ -64,7 +64,7 @@
 			await runAuthenticated(
 				supabase,
 				'create QSO',
-				() => createQSO(supabase, data, signal),
+				(operationSignal) => createQSO(supabase, data, operationSignal),
 				undefined,
 				signal
 			);
@@ -73,6 +73,10 @@
 			toastStore.error(t.qso.saveFailed);
 			throw err;
 		}
+	}
+
+	function loadCallsignHistory(callsign: string, signal?: AbortSignal) {
+		return getQSOCallsignHistory(supabase, authStore.user?.id ?? '', callsign, signal);
 	}
 </script>
 
@@ -83,6 +87,7 @@
 		profileQth={authStore.profile?.qth ?? ''}
 		{recentQSOs}
 		{activeEquipment}
+		{loadCallsignHistory}
 		onsubmit={handleSubmit}
 	/>
 </AdminGuard>

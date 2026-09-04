@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { supabase } from '$lib/supabase';
 	import {
 		updateProfile,
@@ -49,7 +50,7 @@
 
 	$effect(() => {
 		if (!authStore.isAuthenticated) {
-			goto('/auth/login');
+			void goto(resolve('/auth/login'));
 			return;
 		}
 

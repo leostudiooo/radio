@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 
 	interface Props {
@@ -26,7 +27,7 @@
 
 		const active = document.activeElement;
 		const current = items.indexOf(active as HTMLElement);
-		let next = -1;
+		let next: number;
 
 		switch (e.key) {
 			case 'ArrowDown':
@@ -88,7 +89,7 @@
 			onkeydown={handleMenuKeydown}
 		>
 			<a
-				href="/settings"
+				href={resolve('/settings')}
 				class="block px-[var(--space-3)] py-[var(--space-2)] text-[var(--color-text-primary)] text-[var(--text-body)] transition-colors duration-100 hover:bg-[var(--color-surface)]"
 				role="menuitem"
 				tabindex="-1"

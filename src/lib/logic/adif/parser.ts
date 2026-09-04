@@ -1,4 +1,5 @@
 import type { QSOInsert } from '$lib/logic/types/qso';
+import { qsoExactDuplicateKey } from '$lib/logic/validation/qso-duplicates';
 import { ADIF_TO_DB_MAP } from './fields';
 
 type MutableQSOInsert = Partial<QSOInsert>;
@@ -195,10 +196,6 @@ function assignGenericField(
 	}
 }
 
-function duplicateKey(qso: QSOInsert): string {
-	return [qso.callsign, qso.time_on, qso.band ?? ''].join('\u0000');
-}
-
 function hasRequiredFields(qso: MutableQSOInsert): qso is QSOInsert {
 	return Boolean(qso.callsign && qso.time_on);
 }
@@ -297,7 +294,7 @@ export function parseADIF(content: string): QSOInsert[] {
 			continue;
 		}
 
-		const key = duplicateKey(qso);
+		const key = qsoExactDuplicateKey(qso);
 
 		if (seen.has(key)) {
 			continue;

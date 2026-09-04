@@ -14,7 +14,7 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		const current = options.findIndex((o) => o.value === value);
-		let next = -1;
+		let next: number;
 
 		switch (e.key) {
 			case 'ArrowLeft':
@@ -44,7 +44,7 @@
 	tabindex="0"
 	onkeydown={handleKeydown}
 >
-	{#each options as option}
+	{#each options as option (option.value)}
 		<button
 			type="button"
 			onclick={() => onchange(option.value)}

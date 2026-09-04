@@ -5,6 +5,7 @@ import {
 	bulkCreateQSOs,
 	createQSO,
 	deleteQSO,
+	getQSOCallsignHistory,
 	getQSOById,
 	getQSOs,
 	getQSOStats,
@@ -13,6 +14,17 @@ import {
 
 type QueryResult<T> = { data: T | null; error: Error | null; count?: number | null };
 type FilterValue = string | number | boolean;
+
+class SupabaseMockError extends Error {
+	readonly code?: string;
+	readonly status?: number;
+
+	constructor(message: string, options: { code?: string; status?: number } = {}) {
+		super(message);
+		this.code = options.code;
+		this.status = options.status;
+	}
+}
 
 class QueryMock<T> {
 	inserted?: QSOInsert | QSOInsert[];
@@ -106,21 +118,52 @@ function createQSORecord(overrides: Partial<QSO> = {}): QSO {
 	};
 }
 
-function createSupabase<T>(query: QueryMock<T>): SupabaseClient {
-	return { from: vi.fn(() => query) } as unknown as SupabaseClient;
+type AnyQueryMock =
+	| QueryMock<QSO>
+	| QueryMock<QSO[]>
+	| QueryMock<{ id: string }>
+	| QueryMock<Awaited<ReturnType<typeof getQSOCallsignHistory>>['latest'][]>
+	| QueryMock<Array<Pick<QSO, 'callsign' | 'country' | 'grid_square'>>>;
+
+function createSupabase(query: AnyQueryMock | AnyQueryMock[]): SupabaseClient {
+	const queries = Array.isArray(query) ? query : [query];
+	let index = 0;
+
+	return {
+		from: vi.fn(() => queries[Math.min(index++, queries.length - 1)])
+	} as unknown as SupabaseClient;
 }
 
 describe('QSO data helpers', () => {
 	it('creates a validated QSO and returns the inserted row', async () => {
 		const qso = createQSORecord();
-		const query = new QueryMock<QSO>({ data: qso, error: null });
-		const supabase = createSupabase(query);
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [], error: null });
+		const insertQuery = new QueryMock<QSO>({ data: qso, error: null });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
 
 		await expect(createQSO(supabase, createQSOInsert())).resolves.toEqual(qso);
 		expect(supabase.from).toHaveBeenCalledWith('qsos');
-		expect(query.insert).toHaveBeenCalledWith(createQSOInsert());
-		expect(query.select).toHaveBeenCalled();
-		expect(query.single).toHaveBeenCalledOnce();
+		expect(duplicateQuery.filters).toEqual([
+			{ method: 'eq', field: 'profile_id', value: 'profile-1' },
+			{ method: 'eq', field: 'callsign', value: 'K1ABC' },
+			{ method: 'gte', field: 'time_on', value: '2026-01-15T12:24:56.000Z' },
+			{ method: 'lte', field: 'time_on', value: '2026-01-15T12:44:56.000Z' }
+		]);
+		expect(insertQuery.insert).toHaveBeenCalledWith(createQSOInsert());
+		expect(insertQuery.select).toHaveBeenCalled();
+		expect(insertQuery.single).toHaveBeenCalledOnce();
+	});
+
+	it('rejects an exact duplicate QSO before writing to Supabase', async () => {
+		const existing = createQSORecord();
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [existing], error: null });
+		const insertQuery = new QueryMock<QSO>({ data: existing, error: null });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
+
+		await expect(createQSO(supabase, createQSOInsert())).rejects.toMatchObject({
+			kind: 'conflict'
+		});
+		expect(insertQuery.insert).not.toHaveBeenCalled();
 	});
 
 	it('rejects invalid QSOs before writing to Supabase', async () => {
@@ -164,6 +207,37 @@ describe('QSO data helpers', () => {
 		]);
 		expect(query.ordered).toEqual({ field: 'time_on', ascending: true });
 		expect(query.ranged).toEqual({ from: 5, to: 9 });
+	});
+
+	it('gets exact callsign history with the latest structured QSO', async () => {
+		const latest = createQSORecord({ callsign: 'BY4WNG', freq: 14.27, mode: 'SSB', band: '20m' });
+		const query = new QueryMock({ data: [latest], error: null, count: 3 });
+
+		await expect(
+			getQSOCallsignHistory(createSupabase(query), 'profile-1', ' by4wng ')
+		).resolves.toEqual({
+			callsign: 'BY4WNG',
+			total: 3,
+			latest
+		});
+		expect(query.select).toHaveBeenCalledWith(expect.any(String), { count: 'exact' });
+		expect(query.filters).toEqual([
+			{ method: 'eq', field: 'profile_id', value: 'profile-1' },
+			{ method: 'eq', field: 'callsign', value: 'BY4WNG' }
+		]);
+		expect(query.ordered).toEqual({ field: 'time_on', ascending: false });
+		expect(query.ranged).toEqual({ from: 0, to: 0 });
+	});
+
+	it('skips callsign history queries for too-short callsigns', async () => {
+		const query = new QueryMock<QSO[]>({ data: [], error: null });
+
+		await expect(getQSOCallsignHistory(createSupabase(query), 'profile-1', 'BA')).resolves.toEqual({
+			callsign: 'BA',
+			total: 0,
+			latest: null
+		});
+		expect(query.select).not.toHaveBeenCalled();
 	});
 
 	it('gets a QSO by id and returns null when not found', async () => {
@@ -212,20 +286,24 @@ describe('QSO data helpers', () => {
 
 	it('bulk creates QSOs and reports per-record errors', async () => {
 		const qso = createQSORecord();
-		const query = new QueryMock<QSO>({ data: qso, error: null });
-		const supabase = createSupabase(query);
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [], error: null });
+		const insertQuery = new QueryMock<QSO>({ data: qso, error: null });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
 		const invalid = createQSOInsert({ callsign: 'BAD' });
 
 		await expect(bulkCreateQSOs(supabase, [createQSOInsert(), invalid])).resolves.toEqual({
 			success: [qso],
+			skippedDuplicates: [],
+			possibleDuplicates: [],
 			errors: [{ qso: invalid, error: 'Invalid QSO: callsign:INVALID_FORMAT', kind: 'validation' }]
 		});
 	});
 
 	it('bulk create applies the current profile id before validation and insert', async () => {
 		const qso = createQSORecord();
-		const query = new QueryMock<QSO>({ data: qso, error: null });
-		const supabase = createSupabase(query);
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [], error: null });
+		const insertQuery = new QueryMock<QSO>({ data: qso, error: null });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
 		const imported = createQSOInsert({
 			profile_id: '',
 			mode: 'FT8',
@@ -234,9 +312,91 @@ describe('QSO data helpers', () => {
 		});
 
 		await expect(bulkCreateQSOs(supabase, [imported], { profileId: 'profile-1' })).resolves.toEqual(
-			{ success: [qso], errors: [] }
+			{ success: [qso], skippedDuplicates: [], possibleDuplicates: [], errors: [] }
 		);
-		expect(query.insert).toHaveBeenCalledWith({ ...imported, profile_id: 'profile-1' });
+		expect(insertQuery.insert).toHaveBeenCalledWith({ ...imported, profile_id: 'profile-1' });
+	});
+
+	it('bulk create skips exact duplicates already in the log', async () => {
+		const existing = createQSORecord();
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [existing], error: null });
+		const insertQuery = new QueryMock<QSO>({ data: existing, error: null });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
+
+		await expect(bulkCreateQSOs(supabase, [createQSOInsert()])).resolves.toEqual({
+			success: [],
+			skippedDuplicates: [
+				{
+					qso: createQSOInsert(),
+					matches: [{ qso: existing, reasons: ['same-profile-callsign-time-band'], timeDeltaMs: 0 }]
+				}
+			],
+			possibleDuplicates: [],
+			errors: []
+		});
+		expect(insertQuery.insert).not.toHaveBeenCalled();
+	});
+
+	it('bulk create reports possible duplicates but still imports them', async () => {
+		const existing = createQSORecord({ id: 'qso-existing', time_on: '2026-01-15T12:32:00Z' });
+		const inserted = createQSORecord({ id: 'qso-new' });
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [existing], error: null });
+		const insertQuery = new QueryMock<QSO>({ data: inserted, error: null });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
+
+		await expect(bulkCreateQSOs(supabase, [createQSOInsert()])).resolves.toEqual({
+			success: [inserted],
+			skippedDuplicates: [],
+			possibleDuplicates: [
+				{
+					qso: createQSOInsert(),
+					matches: [
+						{
+							qso: existing,
+							reasons: ['same-callsign-band-mode-near-time'],
+							timeDeltaMs: 176000
+						}
+					]
+				}
+			],
+			errors: []
+		});
+		expect(insertQuery.insert).toHaveBeenCalledWith(createQSOInsert());
+	});
+
+	it('bulk create treats insert conflicts as exact duplicates from a race', async () => {
+		const conflict = new SupabaseMockError('duplicate key', { code: '23505' });
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [], error: null });
+		const insertQuery = new QueryMock<QSO>({ data: null, error: conflict });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
+
+		await expect(bulkCreateQSOs(supabase, [createQSOInsert()])).resolves.toEqual({
+			success: [],
+			skippedDuplicates: [{ qso: createQSOInsert(), matches: [] }],
+			possibleDuplicates: [],
+			errors: []
+		});
+	});
+
+	it('bulk create surfaces duplicate lookup failures as record errors', async () => {
+		const lookupError = new SupabaseMockError('duplicate lookup failed', { status: 500 });
+		const duplicateQuery = new QueryMock<QSO[]>({ data: null, error: lookupError });
+		const insertQuery = new QueryMock<QSO>({ data: createQSORecord(), error: null });
+		const supabase = createSupabase([duplicateQuery, insertQuery]);
+
+		await expect(bulkCreateQSOs(supabase, [createQSOInsert()])).resolves.toEqual({
+			success: [],
+			skippedDuplicates: [],
+			possibleDuplicates: [],
+			errors: [
+				{
+					qso: createQSOInsert(),
+					error: 'duplicate lookup failed',
+					kind: 'server'
+				}
+			]
+		});
+		expect(insertQuery.insert).not.toHaveBeenCalled();
 	});
 
 	it('computes aggregate QSO statistics', async () => {
@@ -266,8 +426,10 @@ describe('QSO data helpers', () => {
 
 	it('throws Supabase errors from CRUD operations', async () => {
 		const error = new Error('Database failed');
-		const query = new QueryMock<QSO>({ data: null, error });
-		const supabase = createSupabase(query);
+		const duplicateQuery = new QueryMock<QSO[]>({ data: [], error: null });
+		const createQuery = new QueryMock<QSO>({ data: null, error });
+		const updateQuery = new QueryMock<QSO>({ data: null, error });
+		const supabase = createSupabase([duplicateQuery, createQuery, updateQuery]);
 
 		await expect(createQSO(supabase, createQSOInsert())).rejects.toThrow('Database failed');
 		await expect(updateQSO(supabase, 'qso-1', { callsign: 'N0CALL' })).rejects.toThrow(

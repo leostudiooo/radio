@@ -141,11 +141,7 @@ async function ensureSourceHanSansSubset(chars, filename, subsetKey) {
 		return true;
 	}
 
-	const sourceKey = [
-		'source/source-han-sans-cn',
-		sourceHanSansVersion,
-		filename
-	].join('/');
+	const sourceKey = ['source/source-han-sans-cn', sourceHanSansVersion, filename].join('/');
 	const sourceFont = await getR2Object(sourceKey);
 	const subset = await subsetFont(Buffer.from(sourceFont), chars, {
 		targetFormat: 'woff2'
@@ -177,7 +173,15 @@ async function getR2Object(key) {
 	const tempFile = path.join(tempDir, 'object');
 
 	try {
-		await runWrangler(['r2', 'object', 'get', `${fontR2Bucket}/${key}`, '--file', tempFile, '--remote']);
+		await runWrangler([
+			'r2',
+			'object',
+			'get',
+			`${fontR2Bucket}/${key}`,
+			'--file',
+			tempFile,
+			'--remote'
+		]);
 		return await readFile(tempFile);
 	} finally {
 		await rm(tempDir, { force: true, recursive: true });

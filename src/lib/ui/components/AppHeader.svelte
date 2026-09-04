@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { page } from '$app/stores';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import type { Pathname } from '$app/types';
 	import { authStore } from '$lib/ui/stores/auth.svelte';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { settingsStore } from '$lib/ui/stores/settings.svelte';
@@ -13,7 +15,7 @@
 	import { supabase } from '$lib/supabase';
 	import MobileNavDrawer from './MobileNavDrawer.svelte';
 
-	const t = $derived(localeStore.translation);
+	type ResolvablePath = Pathname;
 
 	let drawerOpen = $state(false);
 
@@ -45,7 +47,11 @@
 
 	function handleNavClick(path: string) {
 		closeDrawer();
-		goto(path);
+		goto(resolve(path as ResolvablePath));
+	}
+
+	function navigate(path: string) {
+		return goto(resolve(path as ResolvablePath));
 	}
 </script>
 
@@ -66,16 +72,16 @@
 	</button>
 
 	<a
-		href="/"
+		href={resolve('/')}
 		class="mr-[var(--space-8)] font-mono font-bold tracking-[0.05em] text-[var(--color-text-primary)] text-[var(--text-subtitle)] uppercase"
 	>
 		{SITE_CONFIG.callsign}
 	</a>
 
 	<nav class="hidden h-full flex-1 items-stretch gap-[var(--space-1)] lg:flex">
-		{#each publicNavItems as item}
+		{#each publicNavItems as item (item.path)}
 			<a
-				href={item.path}
+				href={resolve(item.path as ResolvablePath)}
 				class="flex items-center px-[var(--space-3)] text-[var(--text-body)] transition-colors duration-100 {isActive(
 					item.path
 				)
@@ -86,9 +92,9 @@
 			</a>
 		{/each}
 		{#if authStore.isAdmin}
-			{#each adminNavItems as item}
+			{#each adminNavItems as item (item.path)}
 				<a
-					href={item.path}
+					href={resolve(item.path as ResolvablePath)}
 					class="flex items-center px-[var(--space-3)] text-[var(--text-body)] transition-colors duration-100 {isActive(
 						item.path
 					)
@@ -124,11 +130,11 @@
 			{#if authStore.isAuthenticated}
 				<UserDropdown
 					callsign={authStore.callsign ?? ''}
-					onlogout={() => doLogout(supabase, goto)}
+					onlogout={() => doLogout(supabase, navigate)}
 				/>
 			{:else}
 				<a
-					href="/auth/login"
+					href={resolve('/auth/login')}
 					class="text-[var(--color-text-secondary)] text-[var(--text-body)] transition-colors duration-100 hover:text-[var(--color-text-primary)]"
 				>
 					{localeStore.translation.auth.login}

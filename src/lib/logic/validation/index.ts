@@ -2,6 +2,18 @@ import type { QSOInsert, ValidationResult } from '$lib/logic/types/qso';
 import { BANDS, MODES } from '$lib/logic/types/qso';
 import { isValid as dfnsIsValid, parseISO } from 'date-fns';
 
+export {
+	DUPLICATE_LOOKUP_WINDOW_MS,
+	POSSIBLE_DUPLICATE_WINDOW_MS,
+	classifyQSODuplicate,
+	qsoExactDuplicateKey,
+	type QSODuplicateCandidate,
+	type QSODuplicateClassification,
+	type QSODuplicateInput,
+	type QSODuplicateMatch,
+	type QSODuplicateStatus
+} from './qso-duplicates';
+
 const PHONE_MODES = new Set(['SSB', 'FM', 'AM', 'DV']);
 const SIGNAL_REPORT_MODES = new Set(['FT8', 'FT4', 'JT65', 'JS8']);
 const BASE_CALLSIGN_PATTERN = /^[A-Z0-9]{1,3}\d[A-Z0-9]{1,4}$/;

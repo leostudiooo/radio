@@ -48,7 +48,10 @@
 	let parsedQSOs = $state<QSOInsert[]>([]);
 	let importSuccess = $state(0);
 	let importErrors = $state(0);
+	let importSkippedDuplicates = $state(0);
+	let importPossibleDuplicates = $state(0);
 	let importErrorDetails = $state<string[]>([]);
+	let importDuplicateDetails = $state<string[]>([]);
 	let importing = $state(false);
 	let importProcessed = $state(0);
 	let importController: AbortController | null = null;
@@ -163,11 +166,24 @@
 			);
 			importSuccess = result.success.length;
 			importErrors = result.errors.length;
+			importSkippedDuplicates = result.skippedDuplicates.length;
+			importPossibleDuplicates = result.possibleDuplicates.length;
 			importErrorDetails = result.errors.map(({ qso, kind }) => `${qso.callsign || '?'}: ${kind}`);
+			importDuplicateDetails = [
+				...result.skippedDuplicates.map(
+					({ qso }) => `${qso.callsign || '?'}: ${t.adif.exactDuplicateDetail}`
+				),
+				...result.possibleDuplicates.map(
+					({ qso, matches }) =>
+						`${qso.callsign || '?'}: ${t.adif.possibleDuplicateDetail.replace('{count}', String(matches.length))}`
+				)
+			];
 			importStep = 'result';
 			toastStore.success(
 				t.adif.importResult
 					.replace('{success}', String(importSuccess))
+					.replace('{duplicates}', String(importSkippedDuplicates))
+					.replace('{possible}', String(importPossibleDuplicates))
 					.replace('{errors}', String(importErrors))
 			);
 		} catch {
@@ -188,7 +204,10 @@
 		parsedQSOs = [];
 		importSuccess = 0;
 		importErrors = 0;
+		importSkippedDuplicates = 0;
+		importPossibleDuplicates = 0;
 		importErrorDetails = [];
+		importDuplicateDetails = [];
 		importProcessed = 0;
 	}
 
@@ -332,6 +351,8 @@
 				<p class="text-[var(--color-text-secondary)] text-[var(--text-body)]">
 					{t.adif.importResult
 						.replace('{success}', String(importSuccess))
+						.replace('{duplicates}', String(importSkippedDuplicates))
+						.replace('{possible}', String(importPossibleDuplicates))
 						.replace('{errors}', String(importErrors))}
 				</p>
 
@@ -356,6 +377,32 @@
 							{/each}
 						</ul>
 					{/if}
+					{#if importSkippedDuplicates > 0}
+						<div
+							class="card-panel flex flex-col gap-[var(--space-1)] px-[var(--space-4)] py-[var(--space-3)]"
+						>
+							<span class="font-semibold text-[var(--color-text-primary)] text-[var(--text-title)]"
+								>{importSkippedDuplicates}</span
+							>
+							<span
+								class="tracking-wide text-[var(--color-text-muted)] text-[var(--text-aux)] uppercase"
+								>{t.adif.duplicatesLabel}</span
+							>
+						</div>
+					{/if}
+					{#if importPossibleDuplicates > 0}
+						<div
+							class="card-panel flex flex-col gap-[var(--space-1)] px-[var(--space-4)] py-[var(--space-3)]"
+						>
+							<span class="font-semibold text-[var(--color-text-primary)] text-[var(--text-title)]"
+								>{importPossibleDuplicates}</span
+							>
+							<span
+								class="tracking-wide text-[var(--color-text-muted)] text-[var(--text-aux)] uppercase"
+								>{t.adif.possibleDuplicatesLabel}</span
+							>
+						</div>
+					{/if}
 					{#if importErrors > 0}
 						<div
 							class="card-panel flex flex-col gap-[var(--space-1)] px-[var(--space-4)] py-[var(--space-3)]"
@@ -371,6 +418,16 @@
 						</div>
 					{/if}
 				</div>
+
+				{#if importDuplicateDetails.length > 0}
+					<ul
+						class="flex flex-col gap-[var(--space-1)] text-[var(--color-text-secondary)] text-[var(--text-body)]"
+					>
+						{#each importDuplicateDetails as detail, i (i)}
+							<li>{detail}</li>
+						{/each}
+					</ul>
+				{/if}
 
 				<Button variant="secondary" onclick={resetImport}>
 					{t.adif.done}

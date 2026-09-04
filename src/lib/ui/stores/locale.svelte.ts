@@ -9,7 +9,7 @@ import {
 function createLocaleStore() {
 	let locale = $state<Locale>(detectLocale());
 
-	let translation = $derived<Translation>(loadLocale(locale));
+	const translation = $derived<Translation>(loadLocale(locale));
 
 	function setLocale(newLocale: Locale) {
 		locale = newLocale;

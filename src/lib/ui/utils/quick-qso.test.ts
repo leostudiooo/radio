@@ -4,8 +4,9 @@ import type { QSO } from '$lib/logic/types/qso';
 import {
 	activeEquipmentDefaults,
 	applyQuickModeDefaults,
-	composeQuickComment,
+	defaultModeForBand,
 	initialQuickDefaults,
+	modeForFrequency,
 	powerOptions,
 	recentFrequencyOptions
 } from './quick-qso';
@@ -101,34 +102,24 @@ describe('Quick QSO helpers', () => {
 			createQSO({ id: 'qso-3', freq: 439.125, tx_pwr: 10 })
 		];
 
-		expect(recentFrequencyOptions(recent).slice(0, 3)).toEqual(['439.125', '430.61', '438']);
+		expect(recentFrequencyOptions(recent).slice(0, 3)).toEqual([
+			{ freq: '439.125', band: '70cm', mode: 'FM' },
+			{ freq: '430.61', band: '70cm', mode: 'FM' },
+			{ freq: '438', band: '70cm', mode: 'FM' }
+		]);
 		expect(powerOptions(recent).slice(0, 3)).toEqual(['10', '5', '2']);
 	});
 
-	it('composes helper station fields into the comment without schema changes', () => {
-		expect(
-			composeQuickComment(
-				{
-					myRig: 'My rig',
-					myAntenna: 'My antenna',
-					otherRig: 'Other rig',
-					otherPower: 'Other power',
-					otherAntenna: 'Other antenna',
-					otherQth: 'Other QTH'
-				},
-				{
-					notes: 'Nice handheld QSO',
-					myRig: 'TH-D75',
-					myAntenna: 'Rubber duck',
-					otherRig: 'UV-5R',
-					otherPower: '5W',
-					otherAntenna: '',
-					otherQth: 'Pudong'
-				}
-			)
-		).toBe(
-			'Nice handheld QSO\nMy rig: TH-D75; My antenna: Rubber duck; Other rig: UV-5R; Other power: 5W; Other QTH: Pudong'
-		);
+	it('uses recent frequency and band context to choose a mode', () => {
+		const recent = [
+			createQSO({ freq: 14.27, band: '20m', mode: 'SSB' }),
+			createQSO({ id: 'qso-2', freq: 7.05, band: '40m', mode: 'CW' })
+		];
+
+		expect(modeForFrequency(recent, '14.270')).toBe('SSB');
+		expect(modeForFrequency(recent, '7.1')).toBe('CW');
+		expect(defaultModeForBand('20m')).toBe('SSB');
+		expect(defaultModeForBand('70cm')).toBe('FM');
 	});
 
 	it('selects active rig and antenna defaults from active equipment hints', () => {

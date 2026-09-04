@@ -204,6 +204,13 @@ export type BaseTranslation = {
 		recentFrequencies: string;
 		commonReports: string;
 		commonPower: string;
+		callsignHistoryLoading: string;
+		callsignHistoryKnown: string;
+		callsignHistoryFirst: string;
+		callsignHistoryUnavailable: string;
+		callsignPrefixKnown: string;
+		zoneUnknown: string;
+		quickStationPreferencesUnavailable: string;
 		quickStationContext: string;
 		quickOtherStation: string;
 		quickNotes: string;
@@ -290,6 +297,10 @@ export type BaseTranslation = {
 		done: string;
 		title: string;
 		importedLabel: string;
+		duplicatesLabel: string;
+		possibleDuplicatesLabel: string;
+		exactDuplicateDetail: string;
+		possibleDuplicateDetail: string;
 		errorsLabel: string;
 		dateFrom: string;
 		dateTo: string;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/stores';
 	import { supabase } from '$lib/supabase';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
@@ -55,7 +56,7 @@
 				signal
 			);
 			toastStore.success(t.qso.qsoSaved);
-			goto('/qso');
+			void goto(resolve('/qso'));
 		} catch (err) {
 			toastStore.error(t.qso.saveFailed);
 			throw err;
@@ -66,7 +67,7 @@
 		try {
 			await runAuthenticated(supabase, 'delete QSO', () => deleteQSO(supabase, id));
 			toastStore.success(t.common.success);
-			goto('/qso');
+			void goto(resolve('/qso'));
 		} catch (error) {
 			toastStore.error(t.qso.saveFailed);
 			throw error;

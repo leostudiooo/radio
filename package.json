@@ -15,7 +15,10 @@
 		"lint": "prettier --check . && eslint .",
 		"gen-types": "supabase gen types typescript --linked > src/lib/logic/types/database.ts",
 		"format": "prettier --write .",
+		"report:ui-layout": "python3 scripts/build_ui_review_pack.py",
 		"test:unit": "vitest",
+		"test:ui-layout": "python3 scripts/ui_layout_audit.py",
+		"test:ui-review-tool": "python3 scripts/ui_review_tool_test.py",
 		"test": "pnpm run test:unit -- --run"
 	},
 	"devDependencies": {

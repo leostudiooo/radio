@@ -1,5 +1,6 @@
 import type { Equipment } from '$lib/logic/types/equipment';
 import type { QSO } from '$lib/logic/types/qso';
+import { bandFromFrequency } from '$lib/logic/utils';
 
 export type LogMode = 'quick' | 'standard';
 
@@ -22,20 +23,13 @@ export type QuickDefaultFields = {
 	power: string;
 };
 
-export type QuickStationCommentFields = {
-	notes: string;
-	myRig: string;
-	myAntenna: string;
-	otherRig: string;
-	otherPower: string;
-	otherAntenna: string;
-	otherQth: string;
-};
+export interface QuickFrequencyOption {
+	freq: string;
+	band?: string;
+	mode?: string;
+}
 
-export type QuickStationCommentLabels = Omit<
-	Record<keyof QuickStationCommentFields, string>,
-	'notes'
->;
+const HF_BANDS = new Set(['160m', '80m', '60m', '40m', '30m', '20m', '17m', '15m', '12m', '10m']);
 
 export function initialQuickDefaults(formMode: 'create' | 'edit'): QuickDefaultFields {
 	const quick = formMode === 'create';
@@ -62,19 +56,54 @@ export function applyQuickModeDefaults(fields: QuickDefaultFields): QuickDefault
 	};
 }
 
-export function recentFrequencyOptions(recentQSOs: QSO[]): string[] {
-	const values: string[] = [];
+function frequencyKey(value: string | number): string {
+	const frequency = typeof value === 'number' ? value : Number.parseFloat(value);
+
+	return Number.isFinite(frequency) ? String(frequency) : String(value).trim();
+}
+
+export function defaultModeForBand(band: string | undefined): string | undefined {
+	if (!band) return undefined;
+
+	return HF_BANDS.has(band) ? 'SSB' : 'FM';
+}
+
+export function recentModeForBand(recentQSOs: QSO[], band: string | undefined): string | undefined {
+	if (!band) return undefined;
+
+	return recentQSOs.find((qso) => qso.band === band && qso.mode)?.mode;
+}
+
+export function modeForFrequency(recentQSOs: QSO[], value: string | number): string | undefined {
+	const key = frequencyKey(value);
+	const recentOnFrequency = recentQSOs.find(
+		(qso) => qso.freq != null && frequencyKey(qso.freq) === key
+	);
+	if (recentOnFrequency?.mode) return recentOnFrequency.mode;
+
+	const band = bandFromFrequency(value);
+
+	return recentModeForBand(recentQSOs, band) ?? defaultModeForBand(band);
+}
+
+export function recentFrequencyOptions(recentQSOs: QSO[]): QuickFrequencyOption[] {
+	const values: QuickFrequencyOption[] = [];
+	const seen = new Set<string>();
 
 	for (const qso of recentQSOs) {
 		const value = qso.freq != null ? String(qso.freq) : '';
-		if (value && !values.includes(value)) {
-			values.push(value);
+		const key = frequencyKey(value);
+		if (value && !seen.has(key)) {
+			seen.add(key);
+			values.push({ freq: value, band: qso.band, mode: qso.mode });
 		}
 	}
 
 	for (const value of FALLBACK_FM_FREQUENCIES) {
-		if (!values.includes(value)) {
-			values.push(value);
+		const key = frequencyKey(value);
+		if (!seen.has(key)) {
+			seen.add(key);
+			values.push({ freq: value, band: bandFromFrequency(value), mode: 'FM' });
 		}
 	}
 
@@ -113,30 +142,4 @@ export function activeEquipmentDefaults(activeEquipment: Equipment[]) {
 		rig: activeRigOptions(activeEquipment)[0] ?? '',
 		antenna: activeAntennaOptions(activeEquipment)[0] ?? ''
 	};
-}
-
-export function composeQuickComment(
-	labels: QuickStationCommentLabels,
-	fields: QuickStationCommentFields
-): string {
-	const lines: string[] = [];
-	const notes = fields.notes.trim();
-	if (notes) lines.push(notes);
-
-	const helperLines = [
-		[labels.myRig, fields.myRig],
-		[labels.myAntenna, fields.myAntenna],
-		[labels.otherRig, fields.otherRig],
-		[labels.otherPower, fields.otherPower],
-		[labels.otherAntenna, fields.otherAntenna],
-		[labels.otherQth, fields.otherQth]
-	]
-		.filter(([, value]) => value.trim())
-		.map(([label, value]) => `${label}: ${value.trim()}`);
-
-	if (helperLines.length > 0) {
-		lines.push(helperLines.join('; '));
-	}
-
-	return lines.join('\n');
 }

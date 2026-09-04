@@ -8,9 +8,16 @@ import type {
 	QSOStats,
 	QSOUpdate
 } from '$lib/logic/types/qso';
-import { validateQSO } from '$lib/logic/validation';
+import {
+	DUPLICATE_LOOKUP_WINDOW_MS,
+	classifyQSODuplicate,
+	qsoExactDuplicateKey,
+	type QSODuplicateCandidate,
+	type QSODuplicateMatch,
+	validateQSO
+} from '$lib/logic/validation';
 import { notFoundError, toAppError } from '$lib/logic/errors';
-import { AppError } from '$lib/logic/errors';
+import { AppError, type RequestErrorKind } from '$lib/logic/errors';
 import {
 	DATABASE_READ_DEADLINE_MS,
 	DATABASE_WRITE_DEADLINE_MS,
@@ -19,6 +26,54 @@ import {
 
 const QSO_COLUMNS =
 	'id, profile_id, callsign, time_on, time_off, band, freq, mode, submode, rst_sent, rst_rcvd, tx_pwr, name, qth, grid_square, comment, dxcc, country, cq_zone, itu_zone, cont, qsl_sent, qsl_sent_via, qsl_rcvd, qsl_rcvd_via, lotw_qsl_sent, lotw_qsl_rcvd, eqsl_qsl_sent, eqsl_qsl_rcvd, prop_mode, sat_name, ant_az, ant_el, distance, operator, is_eyeball, latitude, longitude, verified_at, created_at, updated_at';
+const DUPLICATE_LOOKUP_COLUMNS = 'id, profile_id, callsign, time_on, band, mode';
+const CALLSIGN_HISTORY_COLUMNS =
+	'id, callsign, time_on, band, freq, mode, rst_sent, rst_rcvd, tx_pwr, name, qth, grid_square, country, dxcc, cq_zone, itu_zone, cont, latitude, longitude';
+
+export type QSOCallsignHistoryRow = Pick<
+	QSO,
+	| 'id'
+	| 'callsign'
+	| 'time_on'
+	| 'band'
+	| 'freq'
+	| 'mode'
+	| 'rst_sent'
+	| 'rst_rcvd'
+	| 'tx_pwr'
+	| 'name'
+	| 'qth'
+	| 'grid_square'
+	| 'country'
+	| 'dxcc'
+	| 'cq_zone'
+	| 'itu_zone'
+	| 'cont'
+	| 'latitude'
+	| 'longitude'
+>;
+
+export interface QSOCallsignHistory {
+	callsign: string;
+	total: number;
+	latest: QSOCallsignHistoryRow | null;
+}
+
+export interface QSODuplicateResult {
+	qso: QSOInsert;
+	matches: QSODuplicateMatch[];
+}
+
+export interface BulkCreateQSOResult {
+	success: QSO[];
+	skippedDuplicates: QSODuplicateResult[];
+	possibleDuplicates: QSODuplicateResult[];
+	errors: Array<{
+		qso: QSOInsert;
+		error: string;
+		kind: RequestErrorKind;
+	}>;
+}
 
 function validationError(qso: QSOInsert): Error | null {
 	const result = validateQSO(qso);
@@ -42,6 +97,46 @@ function assertValidQSO(qso: QSOInsert): void {
 	}
 }
 
+function normalizeCallsign(callsign: string): string {
+	return callsign.trim().toUpperCase();
+}
+
+async function findDuplicateCandidates(
+	supabase: SupabaseClient,
+	qso: QSOInsert,
+	externalSignal?: AbortSignal
+): Promise<QSODuplicateCandidate[]> {
+	const timeOn = Date.parse(qso.time_on);
+
+	if (!Number.isFinite(timeOn)) {
+		return [];
+	}
+
+	const dateFrom = new Date(timeOn - DUPLICATE_LOOKUP_WINDOW_MS).toISOString();
+	const dateTo = new Date(timeOn + DUPLICATE_LOOKUP_WINDOW_MS).toISOString();
+
+	const { data, error } = await withDeadline(
+		'check QSO duplicates',
+		DATABASE_READ_DEADLINE_MS,
+		(signal) =>
+			supabase
+				.from('qsos')
+				.select(DUPLICATE_LOOKUP_COLUMNS)
+				.eq('profile_id', qso.profile_id)
+				.eq('callsign', normalizeCallsign(qso.callsign))
+				.gte('time_on', dateFrom)
+				.lte('time_on', dateTo)
+				.abortSignal(signal),
+		externalSignal
+	);
+
+	if (error) {
+		throw toAppError(error, 'check QSO duplicates');
+	}
+
+	return (data ?? []) as QSODuplicateCandidate[];
+}
+
 function normalizePage(value: number | undefined): number {
 	return Math.max(1, Math.trunc(value ?? 1));
 }
@@ -53,9 +148,21 @@ function normalizeLimit(value: number | undefined): number {
 export async function createQSO(
 	supabase: SupabaseClient,
 	qso: QSOInsert,
-	externalSignal?: AbortSignal
+	externalSignal?: AbortSignal,
+	options: { skipDuplicateCheck?: boolean } = {}
 ): Promise<QSO> {
 	assertValidQSO(qso);
+
+	if (!options.skipDuplicateCheck) {
+		const duplicate = classifyQSODuplicate(
+			qso,
+			await findDuplicateCandidates(supabase, qso, externalSignal)
+		);
+
+		if (duplicate.status === 'exactDuplicate') {
+			throw new AppError('conflict', 'create QSO', 'Duplicate QSO already exists');
+		}
+	}
 
 	const { data, error } = await withDeadline(
 		'create QSO',
@@ -140,6 +247,50 @@ export async function getQSOs(
 	};
 }
 
+export async function getQSOCallsignHistory(
+	supabase: SupabaseClient,
+	profileId: string,
+	callsign: string,
+	externalSignal?: AbortSignal
+): Promise<QSOCallsignHistory> {
+	const normalized = normalizeCallsign(callsign);
+
+	if (!profileId.trim()) {
+		throw new AppError('validation', 'load callsign history', 'Profile is required');
+	}
+
+	if (normalized.length < 3 || normalized.length > 20) {
+		return { callsign: normalized, total: 0, latest: null };
+	}
+
+	const { data, error, count } = await withDeadline(
+		'load callsign history',
+		DATABASE_READ_DEADLINE_MS,
+		(signal) =>
+			supabase
+				.from('qsos')
+				.select(CALLSIGN_HISTORY_COLUMNS, { count: 'exact' })
+				.eq('profile_id', profileId)
+				.eq('callsign', normalized)
+				.order('time_on', { ascending: false })
+				.range(0, 0)
+				.abortSignal(signal),
+		externalSignal
+	);
+
+	if (error) {
+		throw toAppError(error, 'load callsign history');
+	}
+
+	const rows = (data ?? []) as QSOCallsignHistoryRow[];
+
+	return {
+		callsign: normalized,
+		total: count ?? rows.length,
+		latest: rows[0] ?? null
+	};
+}
+
 export async function getQSOById(supabase: SupabaseClient, id: string): Promise<QSO | null> {
 	const { data, error } = await withDeadline('load QSO', DATABASE_READ_DEADLINE_MS, (signal) =>
 		supabase.from('qsos').select(QSO_COLUMNS).eq('id', id).abortSignal(signal).maybeSingle()
@@ -200,20 +351,16 @@ export async function bulkCreateQSOs(
 		signal?: AbortSignal;
 		onProgress?: (processed: number, total: number) => void;
 	} = {}
-): Promise<{
-	success: QSO[];
-	errors: Array<{
-		qso: QSOInsert;
-		error: string;
-		kind: import('$lib/logic/errors').RequestErrorKind;
-	}>;
-}> {
+): Promise<BulkCreateQSOResult> {
 	const success: QSO[] = [];
+	const skippedDuplicates: QSODuplicateResult[] = [];
+	const possibleDuplicates: QSODuplicateResult[] = [];
 	const errors: Array<{
 		qso: QSOInsert;
 		error: string;
-		kind: import('$lib/logic/errors').RequestErrorKind;
+		kind: RequestErrorKind;
 	}> = [];
+	const seen = new Set<string>();
 
 	for (const [index, qso] of qsos.entries()) {
 		if (options.signal?.aborted) {
@@ -221,15 +368,49 @@ export async function bulkCreateQSOs(
 		}
 		const qsoForCreate = options.profileId ? { ...qso, profile_id: options.profileId } : qso;
 		try {
-			success.push(await createQSO(supabase, qsoForCreate, options.signal));
+			assertValidQSO(qsoForCreate);
+
+			const importKey = qsoExactDuplicateKey(qsoForCreate);
+
+			if (seen.has(importKey)) {
+				skippedDuplicates.push({ qso: qsoForCreate, matches: [] });
+				options.onProgress?.(index + 1, qsos.length);
+				continue;
+			}
+
+			seen.add(importKey);
+
+			const duplicate = classifyQSODuplicate(
+				qsoForCreate,
+				await findDuplicateCandidates(supabase, qsoForCreate, options.signal)
+			);
+
+			if (duplicate.status === 'exactDuplicate') {
+				skippedDuplicates.push({ qso: qsoForCreate, matches: duplicate.exactMatches });
+				options.onProgress?.(index + 1, qsos.length);
+				continue;
+			}
+
+			if (duplicate.status === 'possibleDuplicate') {
+				possibleDuplicates.push({ qso: qsoForCreate, matches: duplicate.possibleMatches });
+			}
+
+			success.push(
+				await createQSO(supabase, qsoForCreate, options.signal, { skipDuplicateCheck: true })
+			);
 		} catch (error) {
 			const appError = toAppError(error, 'import QSO');
-			errors.push({ qso: qsoForCreate, error: appError.message, kind: appError.kind });
+
+			if (appError.kind === 'conflict') {
+				skippedDuplicates.push({ qso: qsoForCreate, matches: [] });
+			} else {
+				errors.push({ qso: qsoForCreate, error: appError.message, kind: appError.kind });
+			}
 		}
 		options.onProgress?.(index + 1, qsos.length);
 	}
 
-	return { success, errors };
+	return { success, skippedDuplicates, possibleDuplicates, errors };
 }
 
 export async function getQSOStats(supabase: SupabaseClient): Promise<QSOStats> {

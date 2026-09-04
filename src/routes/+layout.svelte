@@ -15,7 +15,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	{#each fontStylesheetHrefs as href}
+	{#each fontStylesheetHrefs as href (href)}
 		<link rel="stylesheet" {href} />
 	{/each}
 	<title>{SITE_CONFIG.siteTitle}</title>

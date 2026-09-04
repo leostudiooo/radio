@@ -6,9 +6,13 @@
 	import { settingsStore } from '$lib/ui/stores/settings.svelte';
 	import { BANDS, MODES, CONTINENTS, ADIF_QSL_STATUS } from '$lib/logic/types/qso';
 	import { defaultRSTForMode, validateQSO } from '$lib/logic/validation';
-	import { lookupCallsign } from '$lib/logic/data/callsign';
 	import { bandFromFrequency, canReplaceWithLookup } from '$lib/logic/utils';
+	import {
+		resolveCallsignPrefix,
+		type CallsignPrefixMatch
+	} from '$lib/logic/callsign/prefix-resolver';
 	import type { QSO, QSOInsert, ValidationResult } from '$lib/logic/types/qso';
+	import type { QSOCallsignHistory, QSOCallsignHistoryRow } from '$lib/logic/data/qso';
 
 	import PageHeader from '$lib/ui/components/PageHeader.svelte';
 	import FormInput from '$lib/ui/components/FormInput.svelte';
@@ -27,17 +31,20 @@
 	import type { Equipment } from '$lib/logic/types/equipment';
 	import { toAppError } from '$lib/logic/errors';
 	import { createDraftStore } from '$lib/ui/utils/draft';
+	import { formatDate, formatTime } from '$lib/ui/utils/format';
+	import { createQuickStationPreferencesStore } from '$lib/ui/utils/quick-station-preferences';
 	import {
 		QUICK_RST_VALUES,
 		activeAntennaOptions as getActiveAntennaOptions,
 		activeEquipmentDefaults,
 		activeRigOptions as getActiveRigOptions,
 		applyQuickModeDefaults,
-		composeQuickComment as composeQuickCommentText,
 		initialQuickDefaults,
+		modeForFrequency,
 		powerOptions as getPowerOptions,
 		recentFrequencyOptions as getRecentFrequencyOptions,
-		type LogMode
+		type LogMode,
+		type QuickFrequencyOption
 	} from '$lib/ui/utils/quick-qso';
 
 	interface Props {
@@ -47,6 +54,7 @@
 		profileQth?: string;
 		recentQSOs?: QSO[];
 		activeEquipment?: Equipment[];
+		loadCallsignHistory?: (callsign: string, signal?: AbortSignal) => Promise<QSOCallsignHistory>;
 		onsubmit: (data: QSOInsert, signal?: AbortSignal) => Promise<void>;
 		ondelete?: () => Promise<void>;
 	}
@@ -58,6 +66,7 @@
 		profileQth = '',
 		recentQSOs = [],
 		activeEquipment = [],
+		loadCallsignHistory,
 		onsubmit,
 		ondelete
 	}: Props = $props();
@@ -209,10 +218,6 @@
 	let optPropMode = $state('');
 	let quickMyRig = $state('');
 	let quickMyAntenna = $state('');
-	let quickOtherRig = $state('');
-	let quickOtherPower = $state('');
-	let quickOtherAntenna = $state('');
-	let quickOtherQth = $state('');
 
 	let timeOff = $state('');
 
@@ -246,6 +251,7 @@
 	let saved = $state(false);
 	let showDeleteConfirm = $state(false);
 	let quickEquipmentDefaultsApplied = $state(false);
+	let quickStationPreferencesAvailable = $state(true);
 	let submitError = $state('');
 	let draftReady = $state(false);
 	let draftRestored = $state(false);
@@ -275,10 +281,6 @@
 		optPropMode: string;
 		quickMyRig: string;
 		quickMyAntenna: string;
-		quickOtherRig: string;
-		quickOtherPower: string;
-		quickOtherAntenna: string;
-		quickOtherQth: string;
 		optSubmode: string;
 		optSatName: string;
 		optOperator: string;
@@ -307,6 +309,24 @@
 		return createDraftStore<QSOFormDraft>(key);
 	}
 
+	function getQuickStationPreferencesStore() {
+		return createQuickStationPreferencesStore(profileId);
+	}
+
+	function applyQuickStationPreferences() {
+		if (formMode !== 'create' || logMode !== 'quick') return;
+
+		try {
+			const preferences = getQuickStationPreferencesStore().load();
+			if (!preferences) return;
+
+			quickMyRig ||= preferences.myRig;
+			quickMyAntenna ||= preferences.myAntenna;
+		} catch {
+			quickStationPreferencesAvailable = false;
+		}
+	}
+
 	function collectDraft(): QSOFormDraft {
 		return {
 			logMode,
@@ -327,10 +347,6 @@
 			optPropMode,
 			quickMyRig,
 			quickMyAntenna,
-			quickOtherRig,
-			quickOtherPower,
-			quickOtherAntenna,
-			quickOtherQth,
 			optSubmode,
 			optSatName,
 			optOperator,
@@ -374,10 +390,6 @@
 		optPropMode = draft.optPropMode;
 		quickMyRig = draft.quickMyRig;
 		quickMyAntenna = draft.quickMyAntenna;
-		quickOtherRig = draft.quickOtherRig;
-		quickOtherPower = draft.quickOtherPower;
-		quickOtherAntenna = draft.quickOtherAntenna;
-		quickOtherQth = draft.quickOtherQth;
 		optSubmode = draft.optSubmode;
 		optSatName = draft.optSatName;
 		optOperator = draft.optOperator;
@@ -420,6 +432,16 @@
 	}
 
 	$effect(() => {
+		if (!draftReady || formMode !== 'create' || logMode !== 'quick') return;
+
+		try {
+			getQuickStationPreferencesStore().save({ myRig: quickMyRig, myAntenna: quickMyAntenna });
+		} catch {
+			quickStationPreferencesAvailable = false;
+		}
+	});
+
+	$effect(() => {
 		const draft = collectDraft();
 		if (!draftReady || saved) return;
 		if (draftSaveTimer) clearTimeout(draftSaveTimer);
@@ -458,6 +480,7 @@
 
 	onMount(() => {
 		restoreDraft(false);
+		applyQuickStationPreferences();
 		draftReady = true;
 		let wasHidden = document.visibilityState === 'hidden';
 
@@ -522,51 +545,184 @@
 		saved = false;
 	}
 
-	let lookupTimer: ReturnType<typeof setTimeout> | null = null;
-	let lookupController: AbortController | null = null;
+	let callsignContextTimer: ReturnType<typeof setTimeout> | null = null;
+	let callsignContextController: AbortController | null = null;
 	let lookingUp = $state(false);
-	let lookupRequestId = 0;
-	let lookupName: string | undefined;
-	let lookupGrid: string | undefined;
-	let lookupCountry: string | undefined;
+	let callsignContextRequestId = 0;
+	let callsignHistory = $state<QSOCallsignHistory | null>(null);
+	let callsignPrefixMatch = $state<CallsignPrefixMatch | null>(null);
+	let callsignHistoryUnavailable = $state(false);
+	let automaticMode: string | undefined = initialMode();
+	let autofillName: string | undefined;
+	let autofillQth: string | undefined;
+	let autofillGrid: string | undefined;
+	let autofillCountry: string | undefined;
+	let autofillDxcc: string | undefined;
+	let autofillCqZone: string | undefined;
+	let autofillItuZone: string | undefined;
+	let autofillCont: string | undefined;
+
+	function applyModeDefault(value: string | undefined, force = false) {
+		if (!value) return;
+		if (!force && !canReplaceWithLookup(qsoMode, undefined, automaticMode)) return;
+
+		const prevMode = qsoMode;
+		qsoMode = value;
+		automaticMode = value;
+		if (prevMode === '' || rstSent === defaultRSTForMode(prevMode)) {
+			rstSent = defaultRSTForMode(value);
+		}
+		if (prevMode === '' || rstRcvd === defaultRSTForMode(prevMode)) {
+			rstRcvd = defaultRSTForMode(value);
+		}
+	}
+
+	function applyPrefixAutofill(info: CallsignPrefixMatch) {
+		if (info.entity && canReplaceWithLookup(optCountry, initialData?.country, autofillCountry)) {
+			optCountry = info.entity;
+			autofillCountry = info.entity;
+		}
+		if (
+			info.cqZone &&
+			canReplaceWithLookup(optCqZone, initialData?.cq_zone?.toString(), autofillCqZone)
+		) {
+			optCqZone = String(info.cqZone);
+			autofillCqZone = optCqZone;
+		}
+		if (
+			info.ituZone &&
+			canReplaceWithLookup(optItuZone, initialData?.itu_zone?.toString(), autofillItuZone)
+		) {
+			optItuZone = String(info.ituZone);
+			autofillItuZone = optItuZone;
+		}
+		if (info.continent && canReplaceWithLookup(optCont, initialData?.cont, autofillCont)) {
+			optCont = info.continent;
+			autofillCont = info.continent;
+		}
+	}
+
+	function applyHistoryAutofill(info: QSOCallsignHistoryRow) {
+		if (info.name && canReplaceWithLookup(optName, initialData?.name, autofillName)) {
+			optName = info.name;
+			autofillName = info.name;
+		}
+		if (info.qth && canReplaceWithLookup(optQth, initialData?.qth, autofillQth)) {
+			optQth = info.qth;
+			autofillQth = info.qth;
+		}
+		if (info.grid_square && canReplaceWithLookup(optGrid, initialData?.grid_square, autofillGrid)) {
+			optGrid = info.grid_square;
+			autofillGrid = info.grid_square;
+		}
+		if (info.country && canReplaceWithLookup(optCountry, initialData?.country, autofillCountry)) {
+			optCountry = info.country;
+			autofillCountry = info.country;
+		}
+		if (info.dxcc && canReplaceWithLookup(optDxcc, initialData?.dxcc?.toString(), autofillDxcc)) {
+			optDxcc = String(info.dxcc);
+			autofillDxcc = optDxcc;
+		}
+		if (
+			info.cq_zone &&
+			canReplaceWithLookup(optCqZone, initialData?.cq_zone?.toString(), autofillCqZone)
+		) {
+			optCqZone = String(info.cq_zone);
+			autofillCqZone = optCqZone;
+		}
+		if (
+			info.itu_zone &&
+			canReplaceWithLookup(optItuZone, initialData?.itu_zone?.toString(), autofillItuZone)
+		) {
+			optItuZone = String(info.itu_zone);
+			autofillItuZone = optItuZone;
+		}
+		if (info.cont && canReplaceWithLookup(optCont, initialData?.cont, autofillCont)) {
+			optCont = info.cont;
+			autofillCont = info.cont;
+		}
+	}
+
+	function latestQSODescription(info: QSOCallsignHistoryRow): string {
+		const date = formatDate(info.time_on, { useLocalTime: settingsStore.useLocalTime });
+		const time = formatTime(info.time_on, { useLocalTime: settingsStore.useLocalTime });
+		const qsoParts = [
+			info.band,
+			info.mode,
+			info.freq != null ? `${info.freq} ${t.common.unit.mhz}` : ''
+		].filter(Boolean);
+
+		return [date, time, qsoParts.join(' ')].filter(Boolean).join(' \u00b7 ');
+	}
+
+	function prefixDescription(info: CallsignPrefixMatch): string {
+		const zones = [
+			info.cqZone ? `CQ ${info.cqZone}` : '',
+			info.ituZone ? `ITU ${info.ituZone}` : ''
+		].filter(Boolean);
+		const prefix =
+			info.matchKind === 'exact'
+				? info.matchedPrefix
+				: `${info.matchedPrefix} -> ${info.primaryPrefix}`;
+
+		return t.qso.callsignPrefixKnown
+			.replace('{entity}', info.entity)
+			.replace('{prefix}', prefix)
+			.replace('{zones}', zones.join(' / ') || t.qso.zoneUnknown);
+	}
+
+	let callsignContextLines = $derived.by(() => {
+		const lines: string[] = [];
+
+		if (callsignHistory) {
+			if (callsignHistory.total > 0 && callsignHistory.latest) {
+				lines.push(
+					t.qso.callsignHistoryKnown
+						.replace('{count}', String(callsignHistory.total))
+						.replace('{latest}', latestQSODescription(callsignHistory.latest))
+				);
+			} else {
+				lines.push(t.qso.callsignHistoryFirst);
+			}
+		}
+
+		if (callsignPrefixMatch) lines.push(prefixDescription(callsignPrefixMatch));
+
+		return lines;
+	});
 
 	function handleCallsignInput(value: string) {
 		callsign = value;
 		saved = false;
-		if (lookupTimer) clearTimeout(lookupTimer);
-		lookupController?.abort();
-		lookupController = null;
-		const requestId = ++lookupRequestId;
-		if (value.trim().length >= 3) {
+		callsignHistory = null;
+		callsignHistoryUnavailable = false;
+		if (callsignContextTimer) clearTimeout(callsignContextTimer);
+		callsignContextController?.abort();
+		callsignContextController = null;
+		const requestId = ++callsignContextRequestId;
+		const normalized = value.trim().toUpperCase();
+		callsignPrefixMatch = resolveCallsignPrefix(normalized);
+		if (callsignPrefixMatch) applyPrefixAutofill(callsignPrefixMatch);
+
+		if (normalized.length >= 3 && loadCallsignHistory) {
 			lookingUp = true;
-			lookupTimer = setTimeout(async () => {
+			callsignContextTimer = setTimeout(async () => {
 				const controller = new AbortController();
-				lookupController = controller;
-				const result = await lookupCallsign(value, controller.signal);
-				if (requestId !== lookupRequestId) return;
-				if (result.status === 'found') {
-					const info = result.data;
-					if (info.name && canReplaceWithLookup(optName, initialData?.name, lookupName)) {
-						optName = info.name;
-						lookupName = info.name;
-					}
-					if (
-						info.grid_square &&
-						canReplaceWithLookup(optGrid, initialData?.grid_square, lookupGrid)
-					) {
-						optGrid = info.grid_square;
-						lookupGrid = info.grid_square;
-					}
-					if (
-						info.country &&
-						canReplaceWithLookup(optCountry, initialData?.country, lookupCountry)
-					) {
-						optCountry = info.country;
-						lookupCountry = info.country;
+				callsignContextController = controller;
+				try {
+					const history = await loadCallsignHistory(normalized, controller.signal);
+					if (requestId !== callsignContextRequestId) return;
+					callsignHistory = history;
+					if (history.latest) applyHistoryAutofill(history.latest);
+				} catch {
+					if (requestId !== callsignContextRequestId) return;
+					callsignHistoryUnavailable = true;
+				} finally {
+					if (requestId === callsignContextRequestId) {
+						lookingUp = false;
+						callsignContextController = null;
 					}
 				}
-				lookingUp = false;
-				lookupController = null;
 			}, 500);
 		} else {
 			lookingUp = false;
@@ -578,9 +734,9 @@
 		submitController?.abort();
 		saveDraftNow();
 		if (draftSaveTimer) clearTimeout(draftSaveTimer);
-		if (lookupTimer) clearTimeout(lookupTimer);
-		lookupController?.abort();
-		lookupRequestId += 1;
+		if (callsignContextTimer) clearTimeout(callsignContextTimer);
+		callsignContextController?.abort();
+		callsignContextRequestId += 1;
 	});
 
 	function handleBandChange(value: string) {
@@ -588,6 +744,7 @@
 		saved = false;
 		if (formMode === 'create' && value && BAND_FREQ[value]) {
 			freq = String(BAND_FREQ[value]);
+			applyModeDefault(modeForFrequency(recentQSOs, freq));
 		}
 	}
 
@@ -597,12 +754,14 @@
 		if (isEyeball) return;
 		const detected = bandFromFrequency(value);
 		if (detected) band = detected;
+		applyModeDefault(modeForFrequency(recentQSOs, value));
 	}
 
 	function handleModeChange(value: string) {
 		if (formMode === 'create') {
 			const prevMode = qsoMode;
 			qsoMode = value;
+			automaticMode = undefined;
 			saved = false;
 			if (prevMode === '' || rstSent === defaultRSTForMode(prevMode)) {
 				rstSent = defaultRSTForMode(value);
@@ -630,6 +789,7 @@
 				power: optPower
 			});
 			qsoMode = next.mode;
+			automaticMode = next.mode;
 			band = next.band;
 			rstSent = next.rstSent;
 			rstRcvd = next.rstRcvd;
@@ -642,11 +802,11 @@
 		saved = false;
 	}
 
-	function useFrequency(value: string) {
-		freq = value;
-		const detected = bandFromFrequency(value);
+	function useFrequency(option: QuickFrequencyOption) {
+		freq = option.freq;
+		const detected = option.band ?? bandFromFrequency(option.freq);
 		if (detected) band = detected;
-		if (!qsoMode) qsoMode = 'FM';
+		applyModeDefault(option.mode ?? modeForFrequency(recentQSOs, option.freq), true);
 		saved = false;
 	}
 
@@ -662,29 +822,7 @@
 	}
 
 	function composeQuickComment(): string {
-		if (logMode !== 'quick' || formMode !== 'create') {
-			return optComment.trim();
-		}
-
-		return composeQuickCommentText(
-			{
-				myRig: t.qso.myRig,
-				myAntenna: t.qso.myAntenna,
-				otherRig: t.qso.otherRig,
-				otherPower: t.qso.otherPower,
-				otherAntenna: t.qso.otherAntenna,
-				otherQth: t.qso.otherQth
-			},
-			{
-				notes: optComment,
-				myRig: quickMyRig,
-				myAntenna: quickMyAntenna,
-				otherRig: quickOtherRig,
-				otherPower: quickOtherPower,
-				otherAntenna: quickOtherAntenna,
-				otherQth: quickOtherQth
-			}
-		);
+		return optComment.trim();
 	}
 
 	function buildFormData(): QSOInsert {
@@ -830,10 +968,26 @@
 	});
 
 	function logAnother() {
+		if (callsignContextTimer) clearTimeout(callsignContextTimer);
+		callsignContextController?.abort();
+		callsignContextRequestId += 1;
 		callsign = '';
+		callsignHistory = null;
+		callsignPrefixMatch = null;
+		callsignHistoryUnavailable = false;
+		lookingUp = false;
+		autofillName = undefined;
+		autofillQth = undefined;
+		autofillGrid = undefined;
+		autofillCountry = undefined;
+		autofillDxcc = undefined;
+		autofillCqZone = undefined;
+		autofillItuZone = undefined;
+		autofillCont = undefined;
 		band = logMode === 'quick' ? '70cm' : '';
 		freq = '';
 		qsoMode = logMode === 'quick' ? 'FM' : '';
+		automaticMode = qsoMode || undefined;
 		rstSent = logMode === 'quick' ? '59' : '';
 		rstRcvd = logMode === 'quick' ? '59' : '';
 		optName = '';
@@ -842,12 +996,6 @@
 		optPower = logMode === 'quick' ? '5' : '';
 		optComment = '';
 		optPropMode = '';
-		quickMyRig = activeRigOptions[0] ?? '';
-		quickMyAntenna = activeAntennaOptions[0] ?? '';
-		quickOtherRig = '';
-		quickOtherPower = '';
-		quickOtherAntenna = '';
-		quickOtherQth = '';
 		timeOff = '';
 		optSubmode = '';
 		optSatName = '';
@@ -918,6 +1066,11 @@
 			{t.qso.draftUnavailable}
 		</p>
 	{/if}
+	{#if !quickStationPreferencesAvailable}
+		<p class="text-[var(--color-status-invalid)] text-[var(--text-body)]">
+			{t.qso.quickStationPreferencesUnavailable}
+		</p>
+	{/if}
 
 	{#key formEpoch}
 		<form
@@ -958,12 +1111,25 @@
 							required={true}
 							oninput={handleCallsignInput}
 						/>
-						{#if lookingUp}
-							<span
-								class="mt-[var(--space-1)] inline-flex items-center gap-[var(--space-1)] text-[var(--color-text-muted)] text-[var(--text-body)]"
+						{#if lookingUp || callsignContextLines.length > 0 || callsignHistoryUnavailable}
+							<div
+								class="mt-[var(--space-2)] flex flex-col gap-[var(--space-1)] text-[var(--color-text-muted)] text-[var(--text-body)]"
 							>
-								<LoadingSpinner size="sm" />
-							</span>
+								{#if lookingUp}
+									<span class="inline-flex items-center gap-[var(--space-1)]">
+										<LoadingSpinner size="sm" />
+										{t.qso.callsignHistoryLoading}
+									</span>
+								{/if}
+								{#each callsignContextLines as line (line)}
+									<span>{line}</span>
+								{/each}
+								{#if callsignHistoryUnavailable}
+									<span class="text-[var(--color-status-invalid)]">
+										{t.qso.callsignHistoryUnavailable}
+									</span>
+								{/if}
+							</div>
 						{/if}
 					</div>
 
@@ -1014,13 +1180,16 @@
 								{t.qso.recentFrequencies}
 							</span>
 							<div class="flex flex-wrap gap-[var(--space-2)]">
-								{#each recentFrequencyOptions as option (option)}
+								{#each recentFrequencyOptions as option (option.freq)}
 									<button
 										type="button"
-										class="border border-[var(--color-border)] px-[var(--space-2)] py-[var(--space-1)] font-mono text-[var(--color-text-secondary)] text-[var(--text-body)] transition-colors hover:border-[var(--color-border-hover)] hover:text-[var(--color-text-primary)]"
+										class="flex items-center gap-[var(--space-1)] border border-[var(--color-border)] px-[var(--space-2)] py-[var(--space-1)] font-mono text-[var(--color-text-secondary)] text-[var(--text-body)] transition-colors hover:border-[var(--color-border-hover)] hover:text-[var(--color-text-primary)]"
 										onclick={() => useFrequency(option)}
 									>
-										{option}
+										<span>{option.freq}</span>
+										{#if option.mode}
+											<span class="text-[var(--color-text-muted)]">{option.mode}</span>
+										{/if}
 									</button>
 								{/each}
 							</div>
@@ -1148,15 +1317,6 @@
 					</div>
 				</CollapsibleSection>
 
-				<CollapsibleSection title={t.qso.quickOtherStation} open>
-					<div class="grid grid-cols-1 gap-[var(--space-4)] sm:grid-cols-2">
-						<FormInput label={t.qso.otherRig} bind:value={quickOtherRig} />
-						<FormInput label={t.qso.otherPower} bind:value={quickOtherPower} />
-						<FormInput label={t.qso.otherAntenna} bind:value={quickOtherAntenna} />
-						<FormInput label={t.qso.otherQth} bind:value={quickOtherQth} />
-					</div>
-				</CollapsibleSection>
-
 				<FormTextarea label={t.qso.quickNotes} bind:value={optComment} rows={3} />
 			{:else}
 				<div class="grid grid-cols-1 gap-[var(--space-4)] sm:grid-cols-2">
@@ -1168,12 +1328,25 @@
 							required={true}
 							oninput={handleCallsignInput}
 						/>
-						{#if lookingUp}
-							<span
-								class="mt-[var(--space-1)] inline-flex items-center gap-[var(--space-1)] text-[var(--color-text-muted)] text-[var(--text-body)]"
+						{#if lookingUp || callsignContextLines.length > 0 || callsignHistoryUnavailable}
+							<div
+								class="mt-[var(--space-2)] flex flex-col gap-[var(--space-1)] text-[var(--color-text-muted)] text-[var(--text-body)]"
 							>
-								<LoadingSpinner size="sm" />
-							</span>
+								{#if lookingUp}
+									<span class="inline-flex items-center gap-[var(--space-1)]">
+										<LoadingSpinner size="sm" />
+										{t.qso.callsignHistoryLoading}
+									</span>
+								{/if}
+								{#each callsignContextLines as line (line)}
+									<span>{line}</span>
+								{/each}
+								{#if callsignHistoryUnavailable}
+									<span class="text-[var(--color-status-invalid)]">
+										{t.qso.callsignHistoryUnavailable}
+									</span>
+								{/if}
+							</div>
 						{/if}
 					</div>
 

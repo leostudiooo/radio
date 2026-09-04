@@ -54,7 +54,7 @@
 	</Button>
 
 	<div class="hidden items-center gap-[var(--space-1)] sm:flex">
-		{#each getPageNumbers() as page}
+		{#each getPageNumbers() as page, i (typeof page === 'number' ? `page-${page}` : `ellipsis-${i}`)}
 			{#if page === '...'}
 				<span class="px-[var(--space-2)] text-[var(--color-text-muted)] text-[var(--text-body)]"
 					>...</span

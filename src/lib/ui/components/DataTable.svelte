@@ -1,5 +1,4 @@
 <script lang="ts">
-	import LoadingSpinner from './LoadingSpinner.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { ArrowUpDown, ArrowUp, ArrowDown } from '@lucide/svelte';
@@ -71,11 +70,12 @@
 		right: 'text-right',
 		center: 'text-center'
 	};
+	const skeletonRows = [0, 1, 2, 3, 4];
 </script>
 
 {#if loading}
 	<div class="flex flex-col gap-[var(--space-2)]">
-		{#each Array(5) as _, i}
+		{#each skeletonRows as i (i)}
 			<div
 				class="h-10 animate-pulse bg-[var(--color-surface)]"
 				style="animation-delay: {i * 100}ms"
@@ -89,7 +89,7 @@
 		<table class="w-full border-collapse">
 			<thead>
 				<tr class="border-b border-[var(--color-border)] bg-[var(--color-surface)]">
-					{#each columns as column}
+					{#each columns as column (column.key)}
 						<th
 							class="px-[var(--space-3)] py-[var(--space-2)] font-medium tracking-[0.05em] text-[var(--color-text-muted)] text-[var(--text-body)] uppercase {alignClasses[
 								column.align ?? 'left'
@@ -139,7 +139,7 @@
 					<tr
 						class="border-b border-[var(--color-border)] transition-colors duration-100 hover:bg-[var(--color-surface)]"
 					>
-						{#each columns as column}
+						{#each columns as column (column.key)}
 							<td
 								class="px-[var(--space-3)] py-[var(--space-3)] font-mono text-[var(--color-text-primary)] text-[var(--text-aux)] {alignClasses[
 									column.align ?? 'left'
@@ -152,8 +152,6 @@
 										class="inline-block bg-[var(--color-accent)] px-[var(--space-2)] py-[1px]"
 										style="color: var(--color-text-on-accent)">{getCellValue(row, column)}</span
 									>
-								{:else if column.html}
-									{@html getCellValue(row, column)}
 								{:else}
 									{getCellValue(row, column)}
 								{/if}
@@ -173,7 +171,7 @@
 	<div class="flex flex-col gap-[var(--space-3)] lg:hidden">
 		{#each data as row (keyExtractor(row))}
 			<div class="card-panel flex flex-col gap-[var(--space-2)] p-[var(--space-4)]">
-				{#each columns as column}
+				{#each columns as column (column.key)}
 					<div class="flex justify-between gap-[var(--space-2)]">
 						<span
 							class="font-medium tracking-[0.05em] text-[var(--color-text-muted)] text-[var(--text-body)] uppercase"
@@ -189,8 +187,6 @@
 									class="inline-block bg-[var(--color-accent)] px-[var(--space-2)] py-[1px]"
 									style="color: var(--color-text-on-accent)">{getCellValue(row, column)}</span
 								>
-							{:else if column.html}
-								{@html getCellValue(row, column)}
 							{:else}
 								{getCellValue(row, column)}
 							{/if}

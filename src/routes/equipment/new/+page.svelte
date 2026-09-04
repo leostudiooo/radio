@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { supabase } from '$lib/supabase';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { toastStore } from '$lib/ui/stores/toast.svelte';
@@ -49,7 +50,7 @@
 				})
 			);
 			toastStore.success(t.equipment.equipmentSaved);
-			goto('/equipment');
+			void goto(resolve('/equipment'));
 		} catch {
 			toastStore.error(t.equipment.saveFailed);
 		} finally {
@@ -145,7 +146,7 @@
 					{t.common.save}
 				{/if}
 			</Button>
-			<Button variant="ghost" onclick={() => goto('/equipment')}>{t.common.cancel}</Button>
+			<Button variant="ghost" onclick={() => goto(resolve('/equipment'))}>{t.common.cancel}</Button>
 		</div>
 	</form>
 </AdminGuard>

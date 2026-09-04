@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { supabase } from '$lib/supabase';
 	import LoadingSpinner from '$lib/ui/components/LoadingSpinner.svelte';
@@ -20,7 +21,7 @@
 				supabase.auth.getSession()
 			);
 			if (error) throw error;
-			await goto(data.session ? '/settings' : '/auth/login');
+			await goto(data.session ? resolve('/settings') : resolve('/auth/login'));
 		} catch {
 			failed = true;
 		} finally {

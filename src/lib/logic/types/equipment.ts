@@ -23,6 +23,6 @@ export interface Equipment {
 	created_at: string;
 }
 
-export interface EquipmentInsert extends Omit<Equipment, 'id' | 'created_at'> {}
+export type EquipmentInsert = Omit<Equipment, 'id' | 'created_at'>;
 
-export interface EquipmentUpdate extends Partial<EquipmentInsert> {}
+export type EquipmentUpdate = Partial<EquipmentInsert>;

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { supabase } from '$lib/supabase';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { authStore } from '$lib/ui/stores/auth.svelte';
@@ -89,7 +90,7 @@
 <PageHeader title={t.equipment.title}>
 	{#snippet action()}
 		{#if authStore.isAdmin}
-			<Button variant="secondary" size="sm" onclick={() => goto('/equipment/new')}
+			<Button variant="secondary" size="sm" onclick={() => goto(resolve('/equipment/new'))}
 				>{t.equipment.newEquipment}</Button
 			>
 		{/if}
@@ -110,7 +111,7 @@
 	<EmptyState icon="🔧" message={t.equipment.noEquipment}>
 		{#snippet cta()}
 			{#if authStore.isAdmin}
-				<Button variant="primary" onclick={() => goto('/equipment/new')}
+				<Button variant="primary" onclick={() => goto(resolve('/equipment/new'))}
 					>{t.equipment.addFirst}</Button
 				>
 			{/if}
@@ -150,7 +151,7 @@
 					<button
 						type="button"
 						class="inline-flex items-center justify-center p-[var(--space-1)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:outline-none"
-						onclick={() => goto(`/equipment/${row.id}`)}
+						onclick={() => goto(resolve('/equipment/[id]', { id: String(row.id) }))}
 						aria-label={t.equipment.editItem.replace('{name}', String(row.name ?? ''))}
 					>
 						<Pencil size={16} />

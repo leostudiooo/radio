@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { supabase } from '$lib/supabase';
 	import { signInWithPasskey, isPasskeySupported, signInWithMagicLink } from '$lib/logic/auth';
 	import { authStore } from '$lib/ui/stores/auth.svelte';
@@ -24,7 +25,7 @@
 
 	$effect(() => {
 		if (authStore.isAuthenticated) {
-			goto('/settings');
+			void goto(resolve('/settings'));
 		}
 	});
 

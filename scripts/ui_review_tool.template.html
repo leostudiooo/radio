@@ -1,0 +1,1621 @@
+<!doctype html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>393x852 UI 审计工作台</title>
+		<style>
+			:root {
+				color-scheme: dark;
+				--bg: #090b0d;
+				--panel: #111418;
+				--panel-strong: #181c21;
+				--line: #30363d;
+				--line-strong: #4b545f;
+				--text: #f3f5f7;
+				--muted: #9aa4af;
+				--quiet: #68727d;
+				--cyan: #3bd3ee;
+				--yellow: #f2d13d;
+				--red: #ff5c64;
+				--green: #54d68b;
+				--orange: #ffad42;
+				--radius: 4px;
+				--rail: 310px;
+				--inspector: 370px;
+				font-family: 'Avenir Next', 'Helvetica Neue', sans-serif;
+			}
+
+			* {
+				box-sizing: border-box;
+			}
+
+			html,
+			body {
+				min-height: 100%;
+				margin: 0;
+				background: var(--bg);
+				color: var(--text);
+			}
+
+			body {
+				overflow-x: hidden;
+			}
+
+			button,
+			input,
+			select,
+			textarea {
+				font: inherit;
+			}
+
+			button,
+			select,
+			input,
+			textarea {
+				color: var(--text);
+				background: var(--panel);
+				border: 1px solid var(--line-strong);
+				border-radius: var(--radius);
+			}
+
+			button {
+				min-height: 40px;
+				padding: 8px 12px;
+				cursor: pointer;
+			}
+
+			button:hover {
+				border-color: var(--cyan);
+			}
+
+			button:focus-visible,
+			input:focus-visible,
+			select:focus-visible,
+			textarea:focus-visible {
+				outline: 2px solid var(--cyan);
+				outline-offset: 2px;
+			}
+
+			button:disabled {
+				cursor: default;
+				opacity: 0.4;
+			}
+
+			.mono,
+			code,
+			.metric,
+			.marker-label {
+				font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+			}
+
+			.topbar {
+				position: sticky;
+				top: 0;
+				z-index: 50;
+				display: grid;
+				grid-template-columns: auto minmax(160px, 1fr) minmax(220px, 420px) auto;
+				align-items: center;
+				gap: 16px;
+				min-height: 58px;
+				padding: 8px 14px;
+				background: #0d1013;
+				border-bottom: 1px solid var(--line);
+			}
+
+			.brand {
+				display: flex;
+				align-items: baseline;
+				gap: 9px;
+				min-width: 0;
+			}
+
+			.brand strong {
+				font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+				font-size: 1em;
+				letter-spacing: 0;
+			}
+
+			.brand span {
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.progress-cluster {
+				display: grid;
+				grid-template-columns: minmax(90px, 1fr) auto;
+				align-items: center;
+				gap: 10px;
+				min-width: 0;
+			}
+
+			progress {
+				width: 100%;
+				height: 8px;
+				appearance: none;
+				border: 0;
+				background: var(--panel-strong);
+			}
+
+			progress::-webkit-progress-bar {
+				background: var(--panel-strong);
+			}
+
+			progress::-webkit-progress-value {
+				background: var(--green);
+			}
+
+			progress::-moz-progress-bar {
+				background: var(--green);
+			}
+
+			.top-actions,
+			.context-actions,
+			.zoom-tools {
+				display: flex;
+				align-items: center;
+				gap: 6px;
+				min-width: 0;
+			}
+
+			.command {
+				white-space: nowrap;
+			}
+
+			.button-link {
+				display: inline-flex;
+				align-items: center;
+				min-height: 40px;
+				padding: 8px 12px;
+				color: var(--text);
+				text-decoration: none;
+				background: var(--panel);
+				border: 1px solid var(--line-strong);
+				border-radius: var(--radius);
+			}
+
+			.button-link:hover {
+				border-color: var(--cyan);
+			}
+
+			.icon-button {
+				display: inline-grid;
+				width: 42px;
+				min-width: 42px;
+				padding: 0;
+				place-items: center;
+				font-size: 1.125em;
+			}
+
+			.rail-toggle {
+				display: none;
+			}
+
+			.shell {
+				display: grid;
+				grid-template-columns: var(--rail) minmax(0, 1fr);
+				min-height: calc(100vh - 58px);
+			}
+
+			.rail {
+				position: sticky;
+				top: 58px;
+				height: calc(100vh - 58px);
+				overflow: hidden;
+				background: var(--panel);
+				border-right: 1px solid var(--line);
+			}
+
+			.rail-inner {
+				display: grid;
+				grid-template-rows: auto auto auto minmax(0, 1fr);
+				height: 100%;
+			}
+
+			.summary {
+				display: grid;
+				grid-template-columns: repeat(4, 1fr);
+				border-bottom: 1px solid var(--line);
+			}
+
+			.summary div {
+				min-width: 0;
+				padding: 12px 8px;
+				border-right: 1px solid var(--line);
+			}
+
+			.summary div:last-child {
+				border-right: 0;
+			}
+
+			.summary strong,
+			.summary span {
+				display: block;
+				text-align: center;
+			}
+
+			.summary strong {
+				font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+				font-size: 1.125em;
+			}
+
+			.summary span {
+				margin-top: 2px;
+				color: var(--muted);
+			}
+
+			.segmented {
+				display: grid;
+				grid-auto-flow: column;
+				grid-auto-columns: 1fr;
+				gap: 0;
+			}
+
+			.segmented button {
+				border-radius: 0;
+				border-width: 0 0 2px;
+				border-color: transparent;
+				background: transparent;
+				color: var(--muted);
+			}
+
+			.segmented button[aria-selected='true'],
+			.segmented button[aria-checked='true'] {
+				border-color: var(--yellow);
+				color: var(--text);
+			}
+
+			.filters {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) 116px;
+				gap: 8px;
+				padding: 10px;
+				border-bottom: 1px solid var(--line);
+			}
+
+			.filters input,
+			.filters select {
+				width: 100%;
+				min-width: 0;
+				height: 42px;
+				padding: 8px 10px;
+			}
+
+			.active-filter {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 8px;
+				padding: 8px 10px;
+				color: var(--yellow);
+				background: rgba(242, 209, 61, 0.08);
+				border-bottom: 1px solid var(--line);
+			}
+
+			.active-filter[hidden] {
+				display: none;
+			}
+
+			.active-filter button {
+				min-height: 32px;
+				padding: 2px 9px;
+			}
+
+			.nav-list {
+				overflow-y: auto;
+				overscroll-behavior: contain;
+			}
+
+			.nav-row {
+				display: grid;
+				grid-template-columns: minmax(0, 1fr) auto;
+				gap: 10px;
+				width: 100%;
+				min-height: 58px;
+				padding: 9px 11px;
+				text-align: left;
+				background: transparent;
+				border: 0;
+				border-bottom: 1px solid var(--line);
+				border-left: 3px solid transparent;
+				border-radius: 0;
+			}
+
+			.nav-row[aria-current='true'] {
+				background: var(--panel-strong);
+				border-left-color: var(--yellow);
+			}
+
+			.nav-primary,
+			.nav-secondary {
+				display: block;
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+
+			.nav-secondary {
+				margin-top: 3px;
+				color: var(--muted);
+			}
+
+			.nav-count {
+				align-self: center;
+				color: var(--muted);
+				white-space: nowrap;
+			}
+
+			.workbench {
+				min-width: 0;
+			}
+
+			.contextbar {
+				display: grid;
+				grid-template-columns: auto minmax(0, 1fr) auto;
+				align-items: center;
+				gap: 12px;
+				min-height: 64px;
+				padding: 9px 12px;
+				background: var(--panel);
+				border-bottom: 1px solid var(--line);
+			}
+
+			.context-title {
+				min-width: 0;
+			}
+
+			.context-title h1 {
+				margin: 0;
+				overflow: hidden;
+				font-size: 1.125em;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+
+			.context-title p {
+				margin: 3px 0 0;
+				overflow: hidden;
+				color: var(--muted);
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+
+			.zoom-tools input {
+				width: 110px;
+				accent-color: var(--cyan);
+			}
+
+			.zoom-value {
+				width: 48px;
+				color: var(--muted);
+				text-align: right;
+			}
+
+			.workspace {
+				display: grid;
+				grid-template-columns: minmax(380px, 1fr) var(--inspector);
+				min-width: 0;
+				min-height: calc(100vh - 122px);
+			}
+
+			.stage-panel {
+				min-width: 0;
+				padding: 16px;
+				background-color: #0c0f12;
+				background-image:
+					linear-gradient(#20252b 1px, transparent 1px),
+					linear-gradient(90deg, #20252b 1px, transparent 1px);
+				background-size: 24px 24px;
+			}
+
+			.stage-scroller {
+				display: grid;
+				min-width: 0;
+				height: calc(100vh - 154px);
+				overflow: auto;
+				place-items: start center;
+				overscroll-behavior: contain;
+				scrollbar-color: var(--line-strong) var(--panel);
+			}
+
+			.shot-wrap {
+				position: relative;
+				flex: none;
+				min-width: 1px;
+				min-height: 1px;
+				margin: 0 auto 40px;
+			}
+
+			.shot-surface {
+				position: absolute;
+				top: 0;
+				left: 0;
+				width: 393px;
+				transform-origin: top left;
+				background: #050607;
+				box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+			}
+
+			.shot-surface > img {
+				display: block;
+				width: 393px;
+				height: auto;
+			}
+
+			.overlay {
+				position: absolute;
+				inset: 0;
+				pointer-events: none;
+			}
+
+			.marker {
+				position: absolute;
+				z-index: 2;
+				min-width: 6px;
+				min-height: 6px;
+				padding: 0;
+				background: rgba(255, 92, 100, 0.07);
+				border: 2px solid var(--marker-color, var(--red));
+				border-radius: 1px;
+				pointer-events: auto;
+			}
+
+			.marker:hover,
+			.marker.selected {
+				z-index: 4;
+				border-width: 3px;
+				box-shadow:
+					0 0 0 2px #050607,
+					0 0 0 4px var(--text);
+			}
+
+			.marker.status-confirmed {
+				--marker-color: var(--green);
+				background: rgba(84, 214, 139, 0.1);
+			}
+
+			.marker.status-false_positive {
+				--marker-color: var(--quiet);
+				background: rgba(104, 114, 125, 0.06);
+				border-style: dashed;
+			}
+
+			.marker.status-discussion {
+				--marker-color: var(--orange);
+				background: rgba(255, 173, 66, 0.1);
+			}
+
+			.marker.kind-touch.status-pending {
+				--marker-color: var(--cyan);
+			}
+
+			.marker.kind-clip.status-pending {
+				--marker-color: var(--yellow);
+			}
+
+			.marker-label {
+				position: absolute;
+				top: -20px;
+				left: -2px;
+				display: block;
+				padding: 2px 4px;
+				color: #07090b;
+				background: var(--marker-color, var(--red));
+				font-size: 12px;
+				line-height: 16px;
+				white-space: nowrap;
+			}
+
+			.hide-labels .marker-label {
+				display: none;
+			}
+
+			.inspector {
+				min-width: 0;
+				background: var(--panel);
+				border-left: 1px solid var(--line);
+			}
+
+			.inspector-empty {
+				padding: 30px 20px;
+				color: var(--muted);
+			}
+
+			.inspector-section {
+				padding: 16px;
+				border-bottom: 1px solid var(--line);
+			}
+
+			.inspector-section h2,
+			.inspector-section h3 {
+				margin: 0 0 12px;
+				font-size: 1em;
+			}
+
+			.marker-heading {
+				display: flex;
+				align-items: center;
+				justify-content: space-between;
+				gap: 12px;
+			}
+
+			.status-badge {
+				display: inline-flex;
+				align-items: center;
+				gap: 6px;
+				color: var(--muted);
+			}
+
+			.status-dot {
+				display: inline-block;
+				width: 10px;
+				height: 10px;
+				background: var(--quiet);
+			}
+
+			.status-confirmed .status-dot,
+			.status-dot.confirmed {
+				background: var(--green);
+			}
+
+			.status-false_positive .status-dot,
+			.status-dot.false_positive {
+				background: var(--quiet);
+			}
+
+			.status-discussion .status-dot,
+			.status-dot.discussion {
+				background: var(--orange);
+			}
+
+			.status-pending .status-dot,
+			.status-dot.pending {
+				background: var(--red);
+			}
+
+			.issue-chips {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+				margin: 12px 0;
+			}
+
+			.issue-chip {
+				min-height: 32px;
+				padding: 4px 9px;
+				font-family: 'SFMono-Regular', Menlo, Consolas, monospace;
+			}
+
+			.issue-chip.active {
+				color: #080a0c;
+				background: var(--yellow);
+				border-color: var(--yellow);
+			}
+
+			.description-list {
+				display: grid;
+				grid-template-columns: 92px minmax(0, 1fr);
+				gap: 8px 12px;
+				margin: 0;
+			}
+
+			.description-list dt {
+				color: var(--muted);
+			}
+
+			.description-list dd {
+				min-width: 0;
+				margin: 0;
+				overflow-wrap: anywhere;
+			}
+
+			.decision-grid {
+				display: grid;
+				grid-template-columns: repeat(2, minmax(0, 1fr));
+				gap: 7px;
+			}
+
+			.decision-grid button {
+				display: flex;
+				align-items: center;
+				justify-content: flex-start;
+				gap: 8px;
+				min-width: 0;
+			}
+
+			.decision-grid button[aria-checked='true'] {
+				border-color: var(--text);
+				background: var(--panel-strong);
+			}
+
+			.field-label {
+				display: block;
+				margin: 14px 0 6px;
+				color: var(--muted);
+			}
+
+			textarea {
+				width: 100%;
+				min-height: 88px;
+				padding: 10px;
+				resize: vertical;
+			}
+
+			.issue-title {
+				margin: 5px 0;
+			}
+
+			.issue-rationale,
+			.issue-source {
+				margin: 6px 0;
+				color: var(--muted);
+				overflow-wrap: anywhere;
+			}
+
+			.bulk-button,
+			.next-button {
+				width: 100%;
+				margin-top: 10px;
+			}
+
+			.bulk-button {
+				border-color: var(--yellow);
+			}
+
+			.marker-list {
+				max-height: 340px;
+				overflow-y: auto;
+				border-top: 1px solid var(--line);
+			}
+
+			.marker-row {
+				display: grid;
+				grid-template-columns: 12px minmax(0, 1fr) auto;
+				align-items: center;
+				gap: 9px;
+				width: 100%;
+				min-height: 48px;
+				padding: 7px 12px;
+				text-align: left;
+				background: transparent;
+				border: 0;
+				border-bottom: 1px solid var(--line);
+				border-radius: 0;
+			}
+
+			.marker-row.selected {
+				background: var(--panel-strong);
+			}
+
+			.marker-row span:nth-child(2) {
+				overflow: hidden;
+				text-overflow: ellipsis;
+				white-space: nowrap;
+			}
+
+			.empty-state {
+				padding: 28px 16px;
+				color: var(--muted);
+				text-align: center;
+			}
+
+			.rail-backdrop {
+				display: none;
+			}
+
+			.toast {
+				position: fixed;
+				right: 18px;
+				bottom: 18px;
+				z-index: 100;
+				max-width: min(360px, calc(100vw - 36px));
+				padding: 11px 14px;
+				color: #07100a;
+				background: var(--green);
+				border-radius: var(--radius);
+				box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+			}
+
+			.toast[hidden] {
+				display: none;
+			}
+
+			dialog {
+				width: min(430px, calc(100vw - 32px));
+				padding: 0;
+				color: var(--text);
+				background: var(--panel);
+				border: 1px solid var(--line-strong);
+				border-radius: var(--radius);
+			}
+
+			dialog::backdrop {
+				background: rgba(0, 0, 0, 0.72);
+			}
+
+			.dialog-body {
+				padding: 20px;
+			}
+
+			.dialog-body h2 {
+				margin: 0 0 8px;
+				font-size: 1.125em;
+			}
+
+			.dialog-body p {
+				margin: 0;
+				color: var(--muted);
+			}
+
+			.dialog-actions {
+				display: flex;
+				justify-content: flex-end;
+				gap: 8px;
+				padding: 12px 20px;
+				border-top: 1px solid var(--line);
+			}
+
+			.danger {
+				color: #100507;
+				background: var(--red);
+				border-color: var(--red);
+			}
+
+			@media (max-width: 1180px) {
+				:root {
+					--inspector: 330px;
+				}
+
+				.command span {
+					display: none;
+				}
+			}
+
+			@media (min-width: 761px) {
+				body {
+					height: 100vh;
+					overflow-y: hidden;
+				}
+
+				.shell,
+				.workbench {
+					height: calc(100vh - 58px);
+					min-height: 0;
+					overflow: hidden;
+				}
+
+				.workspace {
+					height: calc(100vh - 122px);
+					min-height: 0;
+				}
+
+				.inspector {
+					height: calc(100vh - 122px);
+					overflow-y: auto;
+					overscroll-behavior: contain;
+				}
+			}
+
+			@media (max-width: 980px) {
+				.topbar {
+					grid-template-columns: auto minmax(0, 1fr) auto;
+				}
+
+				.rail-toggle {
+					display: inline-grid;
+				}
+
+				.progress-cluster {
+					display: none;
+				}
+
+				.shell {
+					display: block;
+				}
+
+				.rail {
+					position: fixed;
+					top: 58px;
+					left: 0;
+					z-index: 60;
+					width: min(360px, calc(100vw - 28px));
+					transform: translateX(-105%);
+					transition: transform 160ms ease;
+				}
+
+				.rail.open {
+					transform: translateX(0);
+				}
+
+				.rail-backdrop {
+					position: fixed;
+					inset: 58px 0 0;
+					z-index: 55;
+					display: block;
+					background: rgba(0, 0, 0, 0.68);
+				}
+
+				.rail-backdrop[hidden] {
+					display: none;
+				}
+			}
+
+			@media (max-width: 760px) {
+				.topbar {
+					gap: 8px;
+					padding-inline: 8px;
+				}
+
+				.brand span,
+				#importReview,
+				#resetReview {
+					display: none;
+				}
+
+				.contextbar {
+					grid-template-columns: auto minmax(0, 1fr);
+				}
+
+				.zoom-tools {
+					grid-column: 1 / -1;
+					justify-content: space-between;
+				}
+
+				.zoom-tools input {
+					flex: 1;
+					width: auto;
+				}
+
+				.workspace {
+					grid-template-columns: minmax(0, 1fr);
+				}
+
+				.stage-panel {
+					padding: 10px;
+				}
+
+				.stage-scroller {
+					height: 62vh;
+				}
+
+				.inspector {
+					border-top: 1px solid var(--line);
+					border-left: 0;
+				}
+			}
+
+			@media (prefers-reduced-motion: reduce) {
+				.rail {
+					transition: none;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<header class="topbar">
+			<button
+				class="icon-button rail-toggle"
+				id="railToggle"
+				type="button"
+				aria-label="打开审计导航"
+				title="审计导航"
+			>
+				☰
+			</button>
+			<div class="brand"><strong>UI AUDIT</strong><span>393 × 852</span></div>
+			<div class="progress-cluster">
+				<progress id="reviewProgress" max="100" value="0"></progress>
+				<span class="mono" id="progressText">0 / 0</span>
+			</div>
+			<div class="top-actions">
+				<button class="command" id="importReview" type="button" title="导入审核 JSON">
+					↑ <span>导入</span>
+				</button>
+				<button class="command" id="exportReview" type="button" title="导出审核 JSON">
+					↓ <span>导出</span>
+				</button>
+				<button
+					class="icon-button"
+					id="resetReview"
+					type="button"
+					aria-label="重置审核结果"
+					title="重置审核结果"
+				>
+					↺
+				</button>
+			</div>
+		</header>
+
+		<div class="shell">
+			<aside class="rail" id="rail" aria-label="审计导航">
+				<div class="rail-inner">
+					<div class="summary" id="summary"></div>
+					<div>
+						<div class="segmented" role="tablist" aria-label="导航方式">
+							<button type="button" role="tab" data-nav-mode="images" aria-selected="true">
+								图像
+							</button>
+							<button type="button" role="tab" data-nav-mode="issues" aria-selected="false">
+								逻辑问题
+							</button>
+						</div>
+						<div class="filters">
+							<input
+								id="searchInput"
+								type="search"
+								placeholder="IMG / M / UI / 文本"
+								aria-label="搜索审计项"
+							/>
+							<select id="statusFilter" aria-label="审核状态筛选">
+								<option value="all">全部状态</option>
+								<option value="pending">未审</option>
+								<option value="confirmed">确认问题</option>
+								<option value="false_positive">假阳性</option>
+								<option value="discussion">待讨论</option>
+							</select>
+						</div>
+						<div class="active-filter" id="activeIssueFilter" hidden>
+							<span class="mono" id="activeIssueLabel"></span>
+							<button id="clearIssueFilter" type="button">清除</button>
+						</div>
+					</div>
+					<nav class="nav-list" id="navList" aria-label="审计项列表"></nav>
+				</div>
+			</aside>
+			<div class="rail-backdrop" id="railBackdrop" hidden></div>
+
+			<main class="workbench">
+				<header class="contextbar">
+					<div class="context-actions">
+						<button
+							class="icon-button"
+							id="prevImage"
+							type="button"
+							aria-label="上一张图"
+							title="上一张图"
+						>
+							←
+						</button>
+						<button
+							class="icon-button"
+							id="nextImage"
+							type="button"
+							aria-label="下一张图"
+							title="下一张图"
+						>
+							→
+						</button>
+					</div>
+					<div class="context-title">
+						<h1 id="imageTitle">IMG-001</h1>
+						<p id="imageMeta"></p>
+					</div>
+					<div class="zoom-tools">
+						<a class="button-link" id="openAnnotated" href="#" target="_blank" rel="noreferrer"
+							>标注图</a
+						>
+						<label><input id="showLabels" type="checkbox" checked /> 编号</label>
+						<button id="fitZoom" type="button">适合</button>
+						<input
+							id="zoomRange"
+							type="range"
+							min="50"
+							max="150"
+							step="5"
+							value="100"
+							aria-label="截图缩放比例"
+						/>
+						<output class="zoom-value mono" id="zoomValue">100%</output>
+					</div>
+				</header>
+
+				<div class="workspace">
+					<section class="stage-panel" aria-label="截图标注区">
+						<div class="stage-scroller" id="stageScroller">
+							<div class="shot-wrap" id="shotWrap">
+								<div class="shot-surface" id="shotSurface">
+									<img id="shotImage" alt="" />
+									<div class="overlay" id="overlay"></div>
+								</div>
+							</div>
+						</div>
+					</section>
+					<aside class="inspector" id="inspector" aria-label="审核详情"></aside>
+				</div>
+			</main>
+		</div>
+
+		<input id="importFile" type="file" accept="application/json,.json" hidden />
+		<div class="toast" id="toast" role="status" hidden></div>
+
+		<dialog id="resetDialog">
+			<div class="dialog-body">
+				<h2>重置审核结果</h2>
+				<p>所有实例状态、实例备注和逻辑问题备注将被清空。</p>
+			</div>
+			<div class="dialog-actions">
+				<button id="cancelReset" type="button">取消</button>
+				<button class="danger" id="confirmReset" type="button">重置</button>
+			</div>
+		</dialog>
+
+		<script>
+			const DATA = __AUDIT_DATA__;
+			const STORAGE_KEY = 'radio.ui-review.v1';
+			const VALID_STATUSES = ['pending', 'confirmed', 'false_positive', 'discussion'];
+			const STATUS = {
+				pending: { label: '未审' },
+				confirmed: { label: '确认问题' },
+				false_positive: { label: '假阳性' },
+				discussion: { label: '待讨论' }
+			};
+
+			const markerMap = new Map();
+			const markerImageMap = new Map();
+			const issueMap = new Map(DATA.logicalIssues.map((issue) => [issue.logicalId, issue]));
+			const allMarkers = [];
+			DATA.images.forEach((image, imageIndex) => {
+				image.markers.forEach((marker) => {
+					markerMap.set(marker.markerId, marker);
+					markerImageMap.set(marker.markerId, imageIndex);
+					allMarkers.push(marker);
+				});
+			});
+
+			const els = Object.fromEntries(
+				[
+					'summary',
+					'reviewProgress',
+					'progressText',
+					'rail',
+					'railToggle',
+					'railBackdrop',
+					'navList',
+					'searchInput',
+					'statusFilter',
+					'activeIssueFilter',
+					'activeIssueLabel',
+					'clearIssueFilter',
+					'prevImage',
+					'nextImage',
+					'imageTitle',
+					'imageMeta',
+					'openAnnotated',
+					'showLabels',
+					'fitZoom',
+					'zoomRange',
+					'zoomValue',
+					'stageScroller',
+					'shotWrap',
+					'shotSurface',
+					'shotImage',
+					'overlay',
+					'inspector',
+					'importReview',
+					'exportReview',
+					'resetReview',
+					'importFile',
+					'toast',
+					'resetDialog',
+					'cancelReset',
+					'confirmReset'
+				].map((id) => [id, document.getElementById(id)])
+			);
+
+			let review = loadReview();
+			let currentImageIndex = 0;
+			let selectedMarkerId = DATA.images[0]?.markers[0]?.markerId || null;
+			let activeLogicalId = selectedMarkerId ? markerMap.get(selectedMarkerId).logicalIds[0] : null;
+			let activeIssueFilter = '';
+			let navMode = 'images';
+			let searchTerm = '';
+			let statusFilter = 'all';
+			let zoom = 1;
+			let fitMode = true;
+			let imageNaturalHeight = 1;
+			let toastTimer = null;
+
+			function emptyReview() {
+				return { version: 1, instances: {}, issues: {}, savedAt: null };
+			}
+
+			function loadReview() {
+				try {
+					return normalizeReview(JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'));
+				} catch {
+					return emptyReview();
+				}
+			}
+
+			function normalizeReview(value) {
+				const normalized = emptyReview();
+				if (!value || typeof value !== 'object') return normalized;
+				for (const [markerId, entry] of Object.entries(value.instances || {})) {
+					if (!markerMap.has(markerId) || !entry || !VALID_STATUSES.includes(entry.status))
+						continue;
+					normalized.instances[markerId] = {
+						status: entry.status,
+						note: typeof entry.note === 'string' ? entry.note : '',
+						updatedAt: typeof entry.updatedAt === 'string' ? entry.updatedAt : null
+					};
+				}
+				for (const [issueId, entry] of Object.entries(value.issues || {})) {
+					if (!issueMap.has(issueId) || !entry) continue;
+					normalized.issues[issueId] = { note: typeof entry.note === 'string' ? entry.note : '' };
+				}
+				normalized.savedAt = typeof value.savedAt === 'string' ? value.savedAt : null;
+				return normalized;
+			}
+
+			function markerReview(markerId) {
+				return review.instances[markerId] || { status: 'pending', note: '', updatedAt: null };
+			}
+
+			function persist() {
+				review.savedAt = new Date().toISOString();
+				try {
+					localStorage.setItem(STORAGE_KEY, JSON.stringify(review));
+				} catch {
+					showToast('本地保存失败，请立即导出 JSON', true);
+				}
+			}
+
+			function esc(value) {
+				return String(value ?? '')
+					.replaceAll('&', '&amp;')
+					.replaceAll('<', '&lt;')
+					.replaceAll('>', '&gt;')
+					.replaceAll('"', '&quot;')
+					.replaceAll("'", '&#039;');
+			}
+
+			function statusCounts(markers = allMarkers) {
+				const counts = { pending: 0, confirmed: 0, false_positive: 0, discussion: 0 };
+				markers.forEach((marker) => counts[markerReview(marker.markerId).status]++);
+				return counts;
+			}
+
+			function markerKind(marker) {
+				const kinds = marker.logicalIds.map((id) => issueMap.get(id)?.kind).filter(Boolean);
+				if (kinds.includes('layout')) return 'layout';
+				if (kinds.includes('clip')) return 'clip';
+				return 'touch';
+			}
+
+			function markerMatches(marker, image) {
+				const status = markerReview(marker.markerId).status;
+				if (statusFilter !== 'all' && status !== statusFilter) return false;
+				if (activeIssueFilter && !marker.logicalIds.includes(activeIssueFilter)) return false;
+				if (!searchTerm) return true;
+				const imageText =
+					`${image.imageId} ${image.locale} ${image.role} ${image.state}`.toLowerCase();
+				if (imageText.includes(searchTerm)) return true;
+				return `${marker.markerId} ${marker.logicalIds.join(' ')} ${marker.target}`
+					.toLowerCase()
+					.includes(searchTerm);
+			}
+
+			function filteredMarkers(image) {
+				return image.markers.filter((marker) => markerMatches(marker, image));
+			}
+
+			function filteredImages() {
+				return DATA.images.filter((image) => filteredMarkers(image).length > 0);
+			}
+
+			function issueMatches(issue) {
+				const markers = issue.markers.map((id) => markerMap.get(id)).filter(Boolean);
+				if (
+					statusFilter !== 'all' &&
+					!markers.some((marker) => markerReview(marker.markerId).status === statusFilter)
+				) {
+					return false;
+				}
+				if (!searchTerm) return true;
+				return `${issue.logicalId} ${issue.title} ${issue.rationale} ${issue.source}`
+					.toLowerCase()
+					.includes(searchTerm);
+			}
+
+			function renderSummary() {
+				const counts = statusCounts();
+				const reviewed = allMarkers.length - counts.pending;
+				els.summary.innerHTML = `
+					<div><strong>${counts.pending}</strong><span>未审</span></div>
+					<div><strong>${counts.confirmed}</strong><span>问题</span></div>
+					<div><strong>${counts.false_positive}</strong><span>假阳性</span></div>
+					<div><strong>${counts.discussion}</strong><span>讨论</span></div>`;
+				els.reviewProgress.max = allMarkers.length;
+				els.reviewProgress.value = reviewed;
+				els.progressText.textContent = `${reviewed} / ${allMarkers.length}`;
+			}
+
+			function renderNav() {
+				document.querySelectorAll('[data-nav-mode]').forEach((button) => {
+					button.setAttribute('aria-selected', String(button.dataset.navMode === navMode));
+				});
+				els.activeIssueFilter.hidden = !activeIssueFilter;
+				els.activeIssueLabel.textContent = activeIssueFilter || '';
+
+				if (navMode === 'images') {
+					const images = filteredImages();
+					els.navList.innerHTML = images.length
+						? images
+								.map((image) => {
+									const index = DATA.images.indexOf(image);
+									const counts = statusCounts(image.markers);
+									const reviewed = image.markers.length - counts.pending;
+									return `<button class="nav-row" type="button" data-image-index="${index}" aria-current="${index === currentImageIndex}">
+								<span><strong class="nav-primary mono">${esc(image.imageId)}</strong><span class="nav-secondary">${esc(image.locale)} / ${esc(image.role)} / ${esc(image.state)}</span></span>
+								<span class="nav-count mono">${reviewed}/${image.markers.length}</span>
+							</button>`;
+								})
+								.join('')
+						: '<div class="empty-state">没有匹配的图像</div>';
+				} else {
+					const issues = DATA.logicalIssues.filter(issueMatches);
+					els.navList.innerHTML = issues.length
+						? issues
+								.map((issue) => {
+									const markers = issue.markers.map((id) => markerMap.get(id)).filter(Boolean);
+									const counts = statusCounts(markers);
+									const reviewed = markers.length - counts.pending;
+									return `<button class="nav-row" type="button" data-issue-id="${esc(issue.logicalId)}" aria-current="${issue.logicalId === activeIssueFilter}">
+								<span><strong class="nav-primary mono">${esc(issue.logicalId)}</strong><span class="nav-secondary">${esc(issue.title)}</span></span>
+								<span class="nav-count mono">${reviewed}/${markers.length}</span>
+							</button>`;
+								})
+								.join('')
+						: '<div class="empty-state">没有匹配的逻辑问题</div>';
+				}
+			}
+
+			function renderContext() {
+				const image = DATA.images[currentImageIndex];
+				if (!image) return;
+				const counts = statusCounts(image.markers);
+				els.imageTitle.textContent = image.imageId;
+				els.imageMeta.textContent = `${image.locale} / ${image.role} / ${image.state} · ${image.markers.length - counts.pending}/${image.markers.length} 已审`;
+				els.openAnnotated.href = image.annotated;
+				els.prevImage.disabled = currentImageIndex === 0;
+				els.nextImage.disabled = currentImageIndex === DATA.images.length - 1;
+			}
+
+			function renderShot() {
+				const image = DATA.images[currentImageIndex];
+				if (!image) return;
+				const visible = new Set(filteredMarkers(image).map((marker) => marker.markerId));
+				if (!visible.has(selectedMarkerId)) {
+					selectedMarkerId =
+						filteredMarkers(image)[0]?.markerId || image.markers[0]?.markerId || null;
+					activeLogicalId = selectedMarkerId ? markerMap.get(selectedMarkerId).logicalIds[0] : null;
+				}
+				els.shotImage.alt = `${image.imageId} ${image.locale}/${image.role}/${image.state}`;
+				els.shotImage.onload = () => {
+					imageNaturalHeight = els.shotImage.naturalHeight;
+					els.shotSurface.style.height = `${imageNaturalHeight}px`;
+					applyZoom();
+				};
+				els.shotImage.src = `../${image.original}`;
+				els.overlay.classList.toggle('hide-labels', !els.showLabels.checked);
+				els.overlay.innerHTML = image.markers
+					.map((marker) => {
+						if (!visible.has(marker.markerId)) return '';
+						const rect = marker.rect;
+						const status = markerReview(marker.markerId).status;
+						const shortId = marker.markerId.split('/')[1];
+						return `<button class="marker kind-${markerKind(marker)} status-${status} ${marker.markerId === selectedMarkerId ? 'selected' : ''}"
+						type="button" data-marker-id="${esc(marker.markerId)}" aria-label="审核 ${esc(marker.markerId)}"
+						style="left:${rect.left}px;top:${rect.top}px;width:${Math.max(6, rect.width)}px;height:${Math.max(6, rect.height)}px">
+						<span class="marker-label">${esc(shortId)}</span></button>`;
+					})
+					.join('');
+			}
+
+			function applyZoom() {
+				if (fitMode) {
+					zoom = Math.min(
+						1.5,
+						Math.max(0.5, (els.stageScroller.clientWidth - 24) / DATA.viewport.width)
+					);
+					els.zoomRange.value = String(Math.round((zoom * 100) / 5) * 5);
+				}
+				els.shotSurface.style.transform = `scale(${zoom})`;
+				els.shotWrap.style.width = `${DATA.viewport.width * zoom}px`;
+				els.shotWrap.style.height = `${imageNaturalHeight * zoom}px`;
+				els.zoomValue.value = `${Math.round(zoom * 100)}%`;
+				els.zoomValue.textContent = `${Math.round(zoom * 100)}%`;
+			}
+
+			function renderInspector() {
+				const image = DATA.images[currentImageIndex];
+				const marker = selectedMarkerId ? markerMap.get(selectedMarkerId) : null;
+				if (!marker || !image?.markers.includes(marker)) {
+					els.inspector.innerHTML = '<div class="inspector-empty">当前筛选没有可审核实例</div>';
+					return;
+				}
+				const entry = markerReview(marker.markerId);
+				if (!marker.logicalIds.includes(activeLogicalId)) activeLogicalId = marker.logicalIds[0];
+				const issue = issueMap.get(activeLogicalId);
+				const issueNote = review.issues[activeLogicalId]?.note || '';
+				const size = `${marker.measurement.width ?? '?'} × ${marker.measurement.height ?? '?'}`;
+				const imageMarkers = filteredMarkers(image);
+				els.inspector.innerHTML = `
+					<section class="inspector-section">
+						<div class="marker-heading"><h2 class="mono">${esc(marker.markerId)}</h2><span class="status-badge status-${entry.status}"><i class="status-dot"></i>${STATUS[entry.status].label}</span></div>
+						<div class="issue-chips">${marker.logicalIds.map((id) => `<button class="issue-chip ${id === activeLogicalId ? 'active' : ''}" type="button" data-active-logical="${esc(id)}">${esc(id)}</button>`).join('')}</div>
+						<dl class="description-list"><dt>目标</dt><dd>${esc(marker.target || '—')}</dd><dt>测量</dt><dd class="metric">${esc(size)}</dd><dt>矩形</dt><dd class="metric">${esc(`${marker.rect.left}, ${marker.rect.top}, ${marker.rect.width}, ${marker.rect.height}`)}</dd></dl>
+					</section>
+					<section class="inspector-section">
+						<h3>实例结论</h3>
+						<div class="decision-grid" role="radiogroup" aria-label="实例审核结论">
+							${Object.entries(STATUS)
+								.map(
+									([status, meta]) =>
+										`<button type="button" role="radio" data-status="${status}" aria-checked="${entry.status === status}"><i class="status-dot ${status}"></i>${meta.label}</button>`
+								)
+								.join('')}
+						</div>
+						<label class="field-label" for="instanceNote">实例备注</label>
+						<textarea id="instanceNote" data-instance-note="${esc(marker.markerId)}" placeholder="记录判断依据">${esc(entry.note)}</textarea>
+						<button class="next-button" type="button" data-next-pending>下一个未审实例 →</button>
+					</section>
+					<section class="inspector-section">
+						<h3 class="mono">${esc(issue.logicalId)}</h3>
+						<p class="issue-title">${esc(issue.title)}</p>
+						<p class="issue-rationale">${esc(issue.rationale)}</p>
+						<p class="issue-source mono">${esc(issue.source)}</p>
+						<label class="field-label" for="issueNote">逻辑问题备注</label>
+						<textarea id="issueNote" data-issue-note="${esc(issue.logicalId)}" placeholder="记录跨页面结论">${esc(issueNote)}</textarea>
+						<button class="bulk-button" type="button" data-bulk-issue="${esc(issue.logicalId)}">将“${STATUS[entry.status].label}”应用到 ${esc(issue.logicalId)} 的 ${issue.markers.length} 个实例</button>
+					</section>
+					<section>
+						<div class="inspector-section"><h3>当前图像 · ${imageMarkers.length}</h3></div>
+						<div class="marker-list">${imageMarkers
+							.map((item) => {
+								const itemEntry = markerReview(item.markerId);
+								return `<button class="marker-row ${item.markerId === marker.markerId ? 'selected' : ''}" type="button" data-marker-id="${esc(item.markerId)}"><i class="status-dot ${itemEntry.status}"></i><span><strong class="mono">${esc(item.markerId.split('/')[1])}</strong> · ${esc(item.target || item.logicalIds.join(', '))}</span><span class="mono">${esc(item.logicalIds.join(','))}</span></button>`;
+							})
+							.join('')}</div>
+					</section>`;
+			}
+
+			function renderAll() {
+				renderSummary();
+				renderNav();
+				renderContext();
+				renderShot();
+				renderInspector();
+			}
+
+			function setCurrentImage(index, markerId = null) {
+				if (index < 0 || index >= DATA.images.length) return;
+				currentImageIndex = index;
+				const image = DATA.images[index];
+				selectedMarkerId =
+					markerId || filteredMarkers(image)[0]?.markerId || image.markers[0]?.markerId || null;
+				activeLogicalId = selectedMarkerId ? markerMap.get(selectedMarkerId).logicalIds[0] : null;
+				els.stageScroller.scrollTo({ top: 0, left: 0 });
+				renderAll();
+				closeRail();
+			}
+
+			function selectMarker(markerId) {
+				if (!markerMap.has(markerId)) return;
+				const imageIndex = markerImageMap.get(markerId);
+				if (imageIndex !== currentImageIndex) currentImageIndex = imageIndex;
+				selectedMarkerId = markerId;
+				activeLogicalId = markerMap.get(markerId).logicalIds[0];
+				renderAll();
+				closeRail();
+			}
+
+			function setMarkerStatus(status) {
+				if (!selectedMarkerId || !VALID_STATUSES.includes(status)) return;
+				const current = markerReview(selectedMarkerId);
+				review.instances[selectedMarkerId] = {
+					...current,
+					status,
+					updatedAt: new Date().toISOString()
+				};
+				persist();
+				renderAll();
+			}
+
+			function nextPending() {
+				const pool = activeIssueFilter
+					? issueMap.get(activeIssueFilter)?.markers || []
+					: allMarkers.map((marker) => marker.markerId);
+				if (!pool.length) return;
+				const start = Math.max(-1, pool.indexOf(selectedMarkerId));
+				for (let offset = 1; offset <= pool.length; offset++) {
+					const markerId = pool[(start + offset) % pool.length];
+					if (markerReview(markerId).status === 'pending') {
+						selectMarker(markerId);
+						return;
+					}
+				}
+				showToast('当前范围已经全部审核');
+			}
+
+			function applyIssueStatus(issueId) {
+				const issue = issueMap.get(issueId);
+				if (!issue || !selectedMarkerId) return;
+				const status = markerReview(selectedMarkerId).status;
+				const updatedAt = new Date().toISOString();
+				issue.markers.forEach((markerId) => {
+					const current = markerReview(markerId);
+					review.instances[markerId] = { ...current, status, updatedAt };
+				});
+				persist();
+				renderAll();
+				showToast(`${issueId} 的 ${issue.markers.length} 个实例已更新`);
+			}
+
+			function openIssue(issueId) {
+				const issue = issueMap.get(issueId);
+				if (!issue) return;
+				activeIssueFilter = issueId;
+				const firstPending = issue.markers.find((id) => markerReview(id).status === 'pending');
+				selectMarker(firstPending || issue.markers[0]);
+			}
+
+			function showToast(message, isError = false) {
+				clearTimeout(toastTimer);
+				els.toast.textContent = message;
+				els.toast.style.background = isError ? 'var(--red)' : 'var(--green)';
+				els.toast.hidden = false;
+				toastTimer = setTimeout(() => {
+					els.toast.hidden = true;
+				}, 2600);
+			}
+
+			function openRail() {
+				els.rail.classList.add('open');
+				els.railBackdrop.hidden = false;
+			}
+
+			function closeRail() {
+				els.rail.classList.remove('open');
+				els.railBackdrop.hidden = true;
+			}
+
+			function exportReview() {
+				const payload = {
+					version: 1,
+					exportedAt: new Date().toISOString(),
+					audit: {
+						viewport: DATA.viewport,
+						imageCount: DATA.imageCount,
+						markerCount: DATA.markerCount
+					},
+					instances: review.instances,
+					issues: review.issues
+				};
+				const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+				const link = document.createElement('a');
+				link.href = URL.createObjectURL(blob);
+				link.download = `ui-review-${new Date().toISOString().slice(0, 10)}.json`;
+				link.click();
+				setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+				showToast('审核结果已导出');
+			}
+
+			async function importReviewFile(file) {
+				try {
+					const parsed = JSON.parse(await file.text());
+					review = normalizeReview(parsed);
+					persist();
+					renderAll();
+					showToast('审核结果已导入');
+				} catch {
+					showToast('无法导入：JSON 格式或内容无效', true);
+				} finally {
+					els.importFile.value = '';
+				}
+			}
+
+			document.addEventListener('click', (event) => {
+				const target = event.target.closest('button');
+				if (!target) return;
+				if (target.dataset.navMode) {
+					navMode = target.dataset.navMode;
+					renderNav();
+				} else if (target.dataset.imageIndex) {
+					setCurrentImage(Number(target.dataset.imageIndex));
+				} else if (target.dataset.issueId) {
+					openIssue(target.dataset.issueId);
+				} else if (target.dataset.markerId) {
+					selectMarker(target.dataset.markerId);
+				} else if (target.dataset.status) {
+					setMarkerStatus(target.dataset.status);
+				} else if (target.dataset.activeLogical) {
+					activeLogicalId = target.dataset.activeLogical;
+					renderInspector();
+				} else if (target.dataset.bulkIssue) {
+					applyIssueStatus(target.dataset.bulkIssue);
+				} else if (target.hasAttribute('data-next-pending')) {
+					nextPending();
+				}
+			});
+
+			document.addEventListener('input', (event) => {
+				const target = event.target;
+				if (target.dataset.instanceNote) {
+					const current = markerReview(target.dataset.instanceNote);
+					review.instances[target.dataset.instanceNote] = {
+						...current,
+						note: target.value,
+						updatedAt: new Date().toISOString()
+					};
+					persist();
+				} else if (target.dataset.issueNote) {
+					review.issues[target.dataset.issueNote] = { note: target.value };
+					persist();
+				}
+			});
+
+			els.searchInput.addEventListener('input', () => {
+				searchTerm = els.searchInput.value.trim().toLowerCase();
+				renderNav();
+				renderShot();
+				renderInspector();
+			});
+			els.statusFilter.addEventListener('change', () => {
+				statusFilter = els.statusFilter.value;
+				renderNav();
+				renderShot();
+				renderInspector();
+			});
+			els.clearIssueFilter.addEventListener('click', () => {
+				activeIssueFilter = '';
+				renderAll();
+			});
+			els.prevImage.addEventListener('click', () => setCurrentImage(currentImageIndex - 1));
+			els.nextImage.addEventListener('click', () => setCurrentImage(currentImageIndex + 1));
+			els.fitZoom.addEventListener('click', () => {
+				fitMode = true;
+				applyZoom();
+			});
+			els.zoomRange.addEventListener('input', () => {
+				fitMode = false;
+				zoom = Number(els.zoomRange.value) / 100;
+				applyZoom();
+			});
+			els.showLabels.addEventListener('change', () => {
+				els.overlay.classList.toggle('hide-labels', !els.showLabels.checked);
+			});
+			els.railToggle.addEventListener('click', openRail);
+			els.railBackdrop.addEventListener('click', closeRail);
+			els.exportReview.addEventListener('click', exportReview);
+			els.importReview.addEventListener('click', () => els.importFile.click());
+			els.importFile.addEventListener('change', () => {
+				if (els.importFile.files[0]) importReviewFile(els.importFile.files[0]);
+			});
+			els.resetReview.addEventListener('click', () => els.resetDialog.showModal());
+			els.cancelReset.addEventListener('click', () => els.resetDialog.close());
+			els.confirmReset.addEventListener('click', () => {
+				review = emptyReview();
+				persist();
+				els.resetDialog.close();
+				renderAll();
+				showToast('审核结果已重置');
+			});
+
+			window.addEventListener('resize', () => {
+				if (fitMode) applyZoom();
+			});
+			document.addEventListener('keydown', (event) => {
+				if (event.target.matches('input, textarea, select')) return;
+				if (event.key === 'ArrowLeft') setCurrentImage(currentImageIndex - 1);
+				if (event.key === 'ArrowRight') setCurrentImage(currentImageIndex + 1);
+				if (event.key.toLowerCase() === 'j') nextPending();
+				if (['1', '2', '3', '4'].includes(event.key)) {
+					setMarkerStatus(VALID_STATUSES[Number(event.key) - 1]);
+				}
+			});
+
+			renderAll();
+		</script>
+	</body>
+</html>
