@@ -63,7 +63,9 @@
 
 	const columns: Column[] = $derived([
 		{
-			key: 'time_on',
+			key: 'qsoDate',
+			valueKey: 'time_on',
+			sortKey: 'time_on',
 			header: t.qso.date,
 			sortable: true,
 			format: (v: unknown) => {
@@ -75,7 +77,8 @@
 			}
 		},
 		{
-			key: 'time_on',
+			key: 'qsoTime',
+			valueKey: 'time_on',
 			header: t.qso.time,
 			format: (v: unknown) => {
 				const iso = String(v ?? '');

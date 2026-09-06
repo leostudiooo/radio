@@ -50,7 +50,7 @@
 
 	function handleSort(column: Column) {
 		if (!column.sortable) return;
-		const key = column.key;
+		const key = column.sortKey ?? column.key;
 		const newDir = effectiveSortKey === key && effectiveSortDir === 'asc' ? 'desc' : 'asc';
 		sortKey = key;
 		sortDir = newDir;
@@ -58,7 +58,7 @@
 	}
 
 	function getCellValue(row: Record<string, unknown>, column: Column): string {
-		const raw = row[column.key];
+		const raw = row[column.valueKey ?? column.key];
 		if (column.format) {
 			return column.format(raw, row);
 		}
@@ -94,7 +94,7 @@
 							class="px-[var(--space-3)] py-[var(--space-2)] font-medium tracking-[0.05em] text-[var(--color-text-muted)] text-[var(--text-body)] uppercase {alignClasses[
 								column.align ?? 'left'
 							]}"
-							aria-sort={column.sortable && effectiveSortKey === column.key
+							aria-sort={column.sortable && effectiveSortKey === (column.sortKey ?? column.key)
 								? effectiveSortDir === 'asc'
 									? 'ascending'
 									: 'descending'
@@ -107,7 +107,7 @@
 									aria-label={t.common.sortBy.replace('{column}', column.header)}
 								>
 									{column.header}
-									{#if effectiveSortKey === column.key}
+									{#if effectiveSortKey === (column.sortKey ?? column.key)}
 										{#if effectiveSortDir === 'asc'}
 											<ArrowUp size={12} />
 										{:else}

@@ -68,7 +68,8 @@
 	const previewColumns: Column[] = $derived([
 		{ key: 'callsign', header: t.qso.callsign },
 		{
-			key: 'time_on',
+			key: 'qsoDate',
+			valueKey: 'time_on',
 			header: t.qso.date,
 			format: (v: unknown) => {
 				const iso = String(v ?? '');
@@ -79,7 +80,8 @@
 			}
 		},
 		{
-			key: 'time_on',
+			key: 'qsoTime',
+			valueKey: 'time_on',
 			header: t.qso.time,
 			format: (v: unknown) => {
 				const iso = String(v ?? '');
