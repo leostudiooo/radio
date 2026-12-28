@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { withDeadline } from '$lib/logic/deadline';
 	import { page } from '$app/stores';
 	import { resolve } from '$app/paths';
 	import { supabase } from '$lib/supabase';
@@ -45,6 +46,13 @@
 		}
 	);
 
+	let sendController: AbortController | undefined;
+	$effect(() => {
+		void id;
+		void authStore.user?.id;
+		void authStore.isAdmin;
+		return () => sendController?.abort();
+	});
 	$effect(() => {
 		if (authStore.loading) return;
 		const loadSecret = authStore.isAdmin;
@@ -52,15 +60,24 @@
 	});
 
 	async function handleSendQSLCard() {
+		if (sendingCard || !id || !authStore.isAdmin || qso?.id !== id) return;
+		const target = id;
+		const controller = new AbortController();
+		sendController = controller;
 		sendingCard = true;
 		try {
-			const result = await runAuthenticated(supabase, 'issue QSO verification code', () =>
-				markQSOSentWithCode(supabase, id)
+			const result = await runAuthenticated(
+				supabase,
+				'issue QSO verification code',
+				(signal) => markQSOSentWithCode(supabase, target, undefined, signal),
+				undefined,
+				controller.signal
 			);
+			if (controller.signal.aborted) return;
 			verificationCode = result.code;
 			toastStore.success(t.qso.qslCardSent);
 		} catch {
-			toastStore.error(t.qso.qslCardSendFailed);
+			if (!controller.signal.aborted) toastStore.error(t.qso.qslCardSendFailed);
 		} finally {
 			sendingCard = false;
 		}
@@ -68,7 +85,9 @@
 
 	async function copyText(value: string) {
 		try {
-			await navigator.clipboard.writeText(value);
+			await withDeadline('copy verification details', 5000, () =>
+				navigator.clipboard.writeText(value)
+			);
 			toastStore.success(t.qso.copied);
 		} catch {
 			toastStore.error(t.common.error);

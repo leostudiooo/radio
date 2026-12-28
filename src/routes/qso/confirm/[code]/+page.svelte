@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/stores';
-	import { onMount } from 'svelte';
+
 	import { supabase } from '$lib/supabase';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { settingsStore } from '$lib/ui/stores/settings.svelte';
@@ -26,28 +26,46 @@
 	let error = $state('');
 	let confirmed = $state(false);
 
-	onMount(async () => {
-		if (!/^[0-9A-HJKMNP-TV-Z]{8}$/.test(normalizeVerificationCode(code))) {
+	let retry = $state(0);
+	let controller: AbortController;
+	$effect(() => {
+		void retry;
+		const target = code;
+		controller = new AbortController();
+		const { signal } = controller;
+		void load(target, signal);
+		return () => controller.abort();
+	});
+	async function load(target: string, signal: AbortSignal) {
+		loading = true;
+		confirming = false;
+		confirmed = false;
+		error = '';
+		qso = null;
+		if (!/^[0-9A-HJKMNP-TV-Z]{8}$/.test(normalizeVerificationCode(target))) {
 			error = t.qso.invalidVerificationCode;
 			loading = false;
 			return;
 		}
-
 		try {
-			qso = await getQSOByVerificationCode(supabase, code);
-			if (!qso) error = t.qso.invalidVerificationCode;
+			const result = await getQSOByVerificationCode(supabase, target, signal);
+			if (signal.aborted) return;
+			qso = result;
+			if (!result) error = t.qso.invalidVerificationCode;
 		} catch {
-			error = t.qso.verificationLoadFailed;
+			if (!signal.aborted) error = t.qso.verificationLoadFailed;
 		} finally {
-			loading = false;
+			if (!signal.aborted) loading = false;
 		}
-	});
-
+	}
 	async function handleConfirm() {
+		if (confirming || !qso || loading) return;
+		const { signal } = controller;
 		confirming = true;
 		error = '';
 		try {
-			const result = await confirmQSOByCode(supabase, code);
+			const result = await confirmQSOByCode(supabase, code, signal);
+			if (signal.aborted) return;
 			if (!result) {
 				error = t.qso.invalidVerificationCode;
 				return;
@@ -55,9 +73,9 @@
 			qso = result.qso;
 			confirmed = !result.alreadyVerified;
 		} catch {
-			error = t.qso.verificationLoadFailed;
+			if (!signal.aborted) error = t.qso.verificationLoadFailed;
 		} finally {
-			confirming = false;
+			if (!signal.aborted) confirming = false;
 		}
 	}
 </script>
@@ -72,7 +90,12 @@
 	{#if loading}
 		<div class="flex justify-center py-[var(--space-12)]"><LoadingSpinner size="lg" /></div>
 	{:else if error && !qso}
-		<EmptyState icon="⚠" message={error} />
+		<EmptyState icon="⚠" message={error}
+			>{#snippet cta()}{#if error === t.qso.verificationLoadFailed}<Button
+						variant="secondary"
+						onclick={() => retry++}>{t.common.retry}</Button
+					>{/if}{/snippet}</EmptyState
+		>
 	{:else if qso}
 		<div class="card-panel flex flex-col gap-[var(--space-6)] p-[var(--space-6)]">
 			<div class="flex items-center justify-between gap-[var(--space-4)]">

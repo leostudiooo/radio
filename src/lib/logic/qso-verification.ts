@@ -1,3 +1,4 @@
+import { withDeadline, DATABASE_READ_DEADLINE_MS, DATABASE_WRITE_DEADLINE_MS } from './deadline';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { toAppError } from '$lib/logic/errors';
 
@@ -64,35 +65,55 @@ export function generateVerificationCode(
 export async function markQSOSentWithCode(
 	supabase: SupabaseClient,
 	qsoId: string,
-	codeGenerator: () => string = generateVerificationCode
+	codeGenerator: () => string = generateVerificationCode,
+	signal?: AbortSignal
 ): Promise<{ code: string }> {
-	for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt += 1) {
-		const displayCode = codeGenerator();
-		const storedCode = normalizeVerificationCode(displayCode);
-		const { data, error } = await supabase.rpc('issue_qso_verification_code', {
-			p_qso_id: qsoId,
-			p_code: storedCode
-		});
+	return withDeadline(
+		'issue QSO verification code',
+		DATABASE_WRITE_DEADLINE_MS,
+		async (operationSignal) => {
+			for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt += 1) {
+				operationSignal.throwIfAborted();
+				const displayCode = codeGenerator();
+				const storedCode = normalizeVerificationCode(displayCode);
+				const { data, error } = await supabase
+					.rpc('issue_qso_verification_code', {
+						p_qso_id: qsoId,
+						p_code: storedCode
+					})
+					.abortSignal(operationSignal);
 
-		if (error?.code === '23505') continue;
-		if (error) throw toAppError(error, 'issue QSO verification code');
+				if (error?.code === '23505') continue;
+				if (error) throw toAppError(error, 'issue QSO verification code');
 
-		const savedCode = typeof data === 'string' ? data : null;
-		if (savedCode) {
-			return { code: formatVerificationCode(savedCode) };
-		}
-	}
+				const savedCode = typeof data === 'string' ? data : null;
+				if (savedCode) {
+					return { code: formatVerificationCode(savedCode) };
+				}
+			}
 
-	throw new Error('Unable to generate a unique verification code');
+			throw new Error('Unable to generate a unique verification code');
+		},
+		signal
+	);
 }
 
 export async function getQSOAdminVerificationCode(
 	supabase: SupabaseClient,
-	qsoId: string
+	qsoId: string,
+	signal?: AbortSignal
 ): Promise<string | null> {
-	const { data, error } = await supabase.rpc('get_admin_qso_verification_code', {
-		p_qso_id: qsoId
-	});
+	const { data, error } = await withDeadline(
+		'get_admin_qso_verification_code',
+		DATABASE_READ_DEADLINE_MS,
+		(operationSignal) =>
+			supabase
+				.rpc('get_admin_qso_verification_code', {
+					p_qso_id: qsoId
+				})
+				.abortSignal(operationSignal),
+		signal
+	);
 
 	if (error) throw toAppError(error, 'load QSO verification code');
 	const code = typeof data === 'string' ? data : null;
@@ -101,11 +122,20 @@ export async function getQSOAdminVerificationCode(
 
 export async function getQSOByVerificationCode(
 	supabase: SupabaseClient,
-	code: string
+	code: string,
+	signal?: AbortSignal
 ): Promise<PublicQSOInfo | null> {
-	const { data, error } = await supabase.rpc('get_qso_by_verification_code', {
-		code_input: normalizeVerificationCode(code)
-	});
+	const { data, error } = await withDeadline(
+		'get_qso_by_verification_code',
+		DATABASE_READ_DEADLINE_MS,
+		(operationSignal) =>
+			supabase
+				.rpc('get_qso_by_verification_code', {
+					code_input: normalizeVerificationCode(code)
+				})
+				.abortSignal(operationSignal),
+		signal
+	);
 
 	if (error) throw toAppError(error, 'load QSO by verification code');
 	const row = firstRow(data);
@@ -114,11 +144,20 @@ export async function getQSOByVerificationCode(
 
 export async function confirmQSOByCode(
 	supabase: SupabaseClient,
-	code: string
+	code: string,
+	signal?: AbortSignal
 ): Promise<QSOConfirmation | null> {
-	const { data, error } = await supabase.rpc('confirm_qso_by_code', {
-		code_input: normalizeVerificationCode(code)
-	});
+	const { data, error } = await withDeadline(
+		'confirm_qso_by_code',
+		DATABASE_WRITE_DEADLINE_MS,
+		(operationSignal) =>
+			supabase
+				.rpc('confirm_qso_by_code', {
+					code_input: normalizeVerificationCode(code)
+				})
+				.abortSignal(operationSignal),
+		signal
+	);
 
 	if (error) throw toAppError(error, 'confirm QSO');
 	const row = firstRow(data);

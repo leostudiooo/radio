@@ -15,7 +15,7 @@ interface QueryResult {
 function createSupabase(rpcResults: QueryResult[]): SupabaseClient {
 	let rpcIndex = 0;
 	return {
-		rpc: vi.fn(async () => rpcResults[rpcIndex++])
+		rpc: vi.fn(() => ({ abortSignal: async () => rpcResults[rpcIndex++] }))
 	} as unknown as SupabaseClient;
 }
 
@@ -57,6 +57,24 @@ describe('QSO verification', () => {
 		expect(supabase.rpc).toHaveBeenCalledOnce();
 	});
 
+	it('stops a collision retry after cancellation', async () => {
+		const controller = new AbortController();
+		const rpc = vi.fn(() => ({
+			abortSignal: async () => {
+				controller.abort();
+				return { data: null, error: { code: '23505' } };
+			}
+		}));
+		await expect(
+			markQSOSentWithCode(
+				{ rpc } as unknown as SupabaseClient,
+				'id',
+				() => '0123-4567',
+				controller.signal
+			)
+		).rejects.toThrow();
+		expect(rpc).toHaveBeenCalledOnce();
+	});
 	it('normalizes codes for lookup and confirmation RPCs', async () => {
 		const qso = {
 			id: 'qso-1',
@@ -66,12 +84,11 @@ describe('QSO verification', () => {
 			mode: 'FM',
 			verified_at: '2026-07-13T00:00:00Z'
 		};
-		const rpc = vi
-			.fn()
-			.mockResolvedValueOnce({ data: [qso], error: null })
-			.mockResolvedValueOnce({ data: [{ ...qso, already_verified: true }], error: null });
-		const supabase = { rpc } as unknown as SupabaseClient;
-
+		const supabase = createSupabase([
+			{ data: [qso], error: null },
+			{ data: [{ ...qso, already_verified: true }], error: null }
+		]);
+		const rpc = supabase.rpc;
 		await expect(getQSOByVerificationCode(supabase, 'rstv-wxyz')).resolves.toEqual(qso);
 		await expect(confirmQSOByCode(supabase, 'rstvwxyz')).resolves.toEqual({
 			alreadyVerified: true,
