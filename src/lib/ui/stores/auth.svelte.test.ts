@@ -1,9 +1,15 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import { useAdminRoute } from './guards.svelte';
+let change: (session: ReturnType<typeof createMockSession> | null) => void;
+
 const { mockGetSession, mockGetProfile, mockOnAuthStateChange } = vi.hoisted(() => ({
 	mockGetSession: vi.fn(),
 	mockGetProfile: vi.fn(),
-	mockOnAuthStateChange: vi.fn(() => ({ unsubscribe: vi.fn() }))
+	mockOnAuthStateChange: vi.fn((_: unknown, callback: typeof change) => {
+		change = callback;
+		return { unsubscribe: vi.fn() };
+	})
 }));
 
 vi.mock('$lib/supabase', () => ({
@@ -138,5 +144,43 @@ describe('authStore', () => {
 		expect(typeof store.isAuthenticated).toBe('boolean');
 		expect(typeof store.isAdmin).toBe('boolean');
 		expect(typeof store.refreshProfile).toBe('function');
+	});
+
+	it('revokes admin synchronously and ignores stale profile and session results', async () => {
+		let finish!: (value: unknown) => void;
+		mockGetSession.mockReturnValue(
+			new Promise((resolve) => {
+				finish = resolve;
+			})
+		);
+		mockGetProfile.mockResolvedValueOnce(createMockProfile({ role: 'admin' }));
+		const { authStore: store } = await import('./auth.svelte');
+		change(createMockSession('user-1'));
+		await vi.waitFor(() => expect(useAdminRoute(store)).toBe('admin'));
+		let late!: (value: unknown) => void;
+		mockGetProfile.mockReturnValueOnce(
+			new Promise((resolve) => {
+				late = resolve;
+			})
+		);
+		const pending = store.refreshProfile();
+		mockGetProfile.mockReturnValueOnce(new Promise(() => {}));
+		change(createMockSession('user-2'));
+		expect(store.profile).toBeNull();
+		expect(store.isAdmin).toBe(false);
+		expect(useAdminRoute(store)).toBe('loading');
+		finish({ data: { session: createMockSession('user-1') } });
+		late(createMockProfile({ role: 'admin' }));
+		await pending;
+		expect(store.user?.id).toBe('user-2');
+		expect(useAdminRoute(store)).toBe('loading');
+		mockGetProfile.mockRejectedValueOnce({ code: 'TIMEOUT' });
+		await expect(store.refreshProfile()).rejects.toMatchObject({ kind: 'timeout' });
+		expect(useAdminRoute(store)).toBe('error');
+		mockGetProfile.mockResolvedValueOnce({ ...createMockProfile(), id: 'user-2' });
+		await store.refreshProfile();
+		expect(useAdminRoute(store)).toBe('not-admin');
+		change(null);
+		expect(useAdminRoute(store)).toBe('not-authenticated');
 	});
 });

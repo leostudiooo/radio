@@ -36,24 +36,32 @@ export async function lookupCallsign(
 	}
 
 	try {
-		const response = await withDeadline(
+		return await withDeadline<CallsignLookupResult>(
 			'lookup callsign',
 			HTTP_DEADLINE_MS,
-			(deadlineSignal) =>
-				fetch(`/api/callsign/${encodeURIComponent(normalized)}`, { signal: deadlineSignal }),
+			async (deadlineSignal) => {
+				const response = await fetch(`/api/callsign/${encodeURIComponent(normalized)}`, {
+					signal: deadlineSignal
+				});
+				if (response.status === 404) return { status: 'not-found' };
+				if (response.status === 400) return { status: 'invalid' };
+				if (response.status === 504) throw { code: 'TIMEOUT' };
+				if (!response.ok)
+					throw {
+						status: response.status,
+						message: `Callsign lookup failed (HTTP ${response.status})`
+					};
+				const data: CallsignInfo = await response.json().catch((cause: unknown) => {
+					if (cause instanceof SyntaxError)
+						throw { status: 502, message: 'Invalid callsign response JSON' };
+					throw cause;
+				});
+				if (typeof data?.callsign !== 'string' || !data.callsign.trim())
+					throw { status: 502, message: 'Missing callsign in response' };
+				return { status: 'found', data };
+			},
 			signal
 		);
-
-		if (response.status === 404) return { status: 'not-found' };
-		if (!response.ok) throw { status: response.status, message: `Callsign lookup failed` };
-
-		const data: CallsignInfo = await response.json();
-
-		if (!data || !data.callsign) {
-			return { status: 'not-found' };
-		}
-
-		return { status: 'found', data };
 	} catch (error) {
 		return { status: 'unavailable', error: toAppError(error, 'lookup callsign') };
 	}

@@ -26,7 +26,26 @@ interface QRZSession {
 
 let cachedSession: QRZSession | null = null;
 
-async function getQRZSession(username: string, password: string): Promise<string> {
+// Leave transport headroom inside the client's eight-second deadline.
+const QRZ_TIMEOUT_MS = 6500;
+
+async function readQRZ(url: string, signal: AbortSignal) {
+	signal.throwIfAborted();
+	const response = await fetch(url, { signal });
+	signal.throwIfAborted();
+	if (response.status === 504 || response.status === 408)
+		throw new DOMException('QRZ upstream timeout', 'TimeoutError');
+	if (!response.ok) throw new Error(`QRZ HTTP ${response.status}`);
+	const xml = await response.text();
+	signal.throwIfAborted();
+	return xml;
+}
+
+async function getQRZSession(
+	username: string,
+	password: string,
+	signal: AbortSignal
+): Promise<string> {
 	const now = Date.now();
 
 	if (cachedSession && cachedSession.expires > now) {
@@ -34,11 +53,10 @@ async function getQRZSession(username: string, password: string): Promise<string
 	}
 
 	const url = `https://xmldata.qrz.com/current/?username=${encodeURIComponent(username)};password=${encodeURIComponent(password)};agent=radio-ba4vun-1.0`;
-	const response = await fetch(url);
-	const text = await response.text();
+	const text = await readQRZ(url, signal);
 
 	const keyMatch = text.match(/<Key>([^<]+)<\/Key>/);
-	if (!keyMatch) {
+	if (!keyMatch?.[1].trim() || /<Error>/i.test(text)) {
 		throw new Error('Failed to obtain QRZ session key');
 	}
 
@@ -88,82 +106,78 @@ function parseQRZResponse(xml: string, callsign: string): CallsignResponse {
 	return result;
 }
 
-export const onRequestGet: PagesFunction<{
+interface Credentials {
 	QRZ_USERNAME: string;
 	QRZ_PASSWORD: string;
-}> = async (context) => {
-	const url = new URL(context.request.url);
-	const parts = url.pathname.split('/');
-	const callsign = parts.at(-1)?.toUpperCase();
+}
 
-	if (!callsign || callsign.length < 3 || callsign.length > 20) {
-		return new Response(JSON.stringify({ error: 'Invalid callsign' }), {
-			status: 400,
-			headers: { 'Content-Type': 'application/json' }
-		});
-	}
-
-	const { QRZ_USERNAME, QRZ_PASSWORD } = context.env;
-
-	if (!QRZ_USERNAME || !QRZ_PASSWORD) {
-		return new Response(JSON.stringify({ error: 'QRZ credentials not configured' }), {
-			status: 500,
-			headers: { 'Content-Type': 'application/json' }
-		});
-	}
-
-	try {
-		const sessionKey = await getQRZSession(QRZ_USERNAME, QRZ_PASSWORD);
-		const queryUrl = `https://xmldata.qrz.com/current/?s=${sessionKey};callsign=${encodeURIComponent(callsign)}`;
-		const response = await fetch(queryUrl);
-		const xml = await response.text();
-
-		// Check for session expired
-		if (xml.includes('Session Expired') || xml.includes('Session Timeout')) {
-			cachedSession = null;
-			const newSession = await getQRZSession(QRZ_USERNAME, QRZ_PASSWORD);
-			const retryUrl = `https://xmldata.qrz.com/current/?s=${newSession};callsign=${encodeURIComponent(callsign)}`;
-			const retryResponse = await fetch(retryUrl);
-			const retryXml = await retryResponse.text();
-
-			if (retryXml.includes('Not Found') || retryXml.includes('Error')) {
-				return new Response(JSON.stringify({ error: 'Callsign not found' }), {
-					status: 404,
-					headers: { 'Content-Type': 'application/json' }
-				});
-			}
-
-			return new Response(JSON.stringify(parseQRZResponse(retryXml, callsign)), {
-				headers: {
-					'Content-Type': 'application/json',
-					'Cache-Control': 'public, max-age=86400'
-				}
-			});
-		}
-
-		if (xml.includes('Not Found') || xml.includes('Error')) {
-			return new Response(JSON.stringify({ error: 'Callsign not found' }), {
-				status: 404,
-				headers: { 'Content-Type': 'application/json' }
-			});
-		}
-
-		return new Response(JSON.stringify(parseQRZResponse(xml, callsign)), {
-			headers: {
-				'Content-Type': 'application/json',
-				'Cache-Control': 'public, max-age=86400'
-			}
-		});
-	} catch (err) {
-		return new Response(
-			JSON.stringify({
-				error: 'Lookup failed',
-				details: err instanceof Error ? err.message : 'Unknown error'
-			}),
-			{
-				status: 500,
-				headers: { 'Content-Type': 'application/json' }
-			}
+async function lookup(callsign: string, env: Credentials, signal: AbortSignal) {
+	for (let attempt = 0; attempt < 2; attempt++) {
+		const key = await getQRZSession(env.QRZ_USERNAME, env.QRZ_PASSWORD, signal);
+		const xml = await readQRZ(
+			`https://xmldata.qrz.com/current/?s=${encodeURIComponent(key)};callsign=${encodeURIComponent(callsign)}`,
+			signal
 		);
+		const error = xml.match(/<Error>([^<]*)<\/Error>/i)?.[1].trim();
+		if (error && /^Session (Expired|Timeout|Invalid)\b/i.test(error)) {
+			if (cachedSession?.key === key) cachedSession = null;
+			continue;
+		}
+		if (error && /^(?:Callsign )?Not Found(?:\s*:|$)/i.test(error)) {
+			return Response.json({ error: 'Callsign not found' }, { status: 404 });
+		}
+		const record = xml.match(/<Callsign>([\s\S]*?)<\/Callsign>/i)?.[1];
+		if (/<Error>/i.test(xml) || !record || !/<call>\s*[^<\s]+\s*<\/call>/i.test(record))
+			throw new Error('Invalid QRZ lookup response');
+		return Response.json(parseQRZResponse(record, callsign), {
+			headers: { 'Cache-Control': 'public, max-age=86400' }
+		});
 	}
-};
+	throw new Error('QRZ session renewal failed');
+}
+
+export async function onRequestGet({
+	request,
+	env
+}: {
+	request: Request;
+	env: Credentials;
+}): Promise<Response> {
+	let callsign: string;
+	try {
+		callsign = decodeURIComponent(new URL(request.url).pathname.split('/').at(-1) ?? '')
+			.trim()
+			.toUpperCase();
+	} catch {
+		return Response.json({ error: 'Invalid callsign' }, { status: 400 });
+	}
+	if (callsign.length < 3 || callsign.length > 20)
+		return Response.json({ error: 'Invalid callsign' }, { status: 400 });
+	if (!env.QRZ_USERNAME || !env.QRZ_PASSWORD)
+		return Response.json({ error: 'QRZ credentials not configured' }, { status: 500 });
+
+	const controller = new AbortController();
+	const cancel = () => controller.abort();
+	const timeout = setTimeout(cancel, QRZ_TIMEOUT_MS);
+	request.signal.addEventListener('abort', cancel, { once: true });
+	try {
+		if (request.signal.aborted) cancel();
+		// Bound even a transport or body reader that ignores cancellation.
+		const aborted = new Promise<never>((_, reject) => {
+			controller.signal.throwIfAborted();
+			controller.signal.addEventListener('abort', () => reject(controller.signal.reason), {
+				once: true
+			});
+		});
+		return await Promise.race([lookup(callsign, env, controller.signal), aborted]);
+	} catch (cause) {
+		if (request.signal.aborted)
+			return Response.json({ error: 'Request cancelled' }, { status: 499 });
+		if (controller.signal.aborted || (cause instanceof Error && cause.name === 'TimeoutError'))
+			return Response.json({ error: 'QRZ lookup timed out' }, { status: 504 });
+		return Response.json({ error: 'QRZ lookup failed' }, { status: 502 });
+	} finally {
+		clearTimeout(timeout);
+		request.signal.removeEventListener('abort', cancel);
+	}
+}

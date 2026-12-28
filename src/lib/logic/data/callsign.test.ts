@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { lookupCallsign } from './callsign';
 
 describe('lookupCallsign', () => {
-	beforeEach(() => {
-		vi.restoreAllMocks();
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
 	});
 
 	it('returns callsign info on successful lookup', async () => {
@@ -27,7 +28,7 @@ describe('lookupCallsign', () => {
 		expect(fetch).toHaveBeenCalledWith('/api/callsign/BA4VUN', { signal: expect.any(AbortSignal) });
 	});
 
-	it('returns null when callsign not found (404)', async () => {
+	it('reports when callsign not found (404)', async () => {
 		vi.stubGlobal(
 			'fetch',
 			vi.fn().mockResolvedValue({
@@ -40,19 +41,19 @@ describe('lookupCallsign', () => {
 		expect(result).toEqual({ status: 'not-found' });
 	});
 
-	it('returns null on network error', async () => {
+	it('reports unavailability on network error', async () => {
 		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network error')));
 
 		const result = await lookupCallsign('BA4VUN');
 		expect(result).toMatchObject({ status: 'unavailable' });
 	});
 
-	it('returns null for too-short callsign', async () => {
+	it('rejects too-short callsign', async () => {
 		const result = await lookupCallsign('AB');
 		expect(result).toEqual({ status: 'invalid' });
 	});
 
-	it('returns null when response has no callsign', async () => {
+	it('rejects malformed success responses', async () => {
 		vi.stubGlobal(
 			'fetch',
 			vi.fn().mockResolvedValue({
@@ -62,7 +63,32 @@ describe('lookupCallsign', () => {
 		);
 
 		const result = await lookupCallsign('BA4VUN');
-		expect(result).toEqual({ status: 'not-found' });
+		expect(result).toMatchObject({ status: 'unavailable', error: { kind: 'server' } });
+	});
+
+	it('bounds JSON reading and allows retry', async () => {
+		vi.useFakeTimers();
+		const fetcher = vi
+			.fn()
+			.mockResolvedValueOnce({ ok: true, json: () => new Promise(() => {}) })
+			.mockResolvedValueOnce(Response.json({ callsign: 'BA4VUN' }));
+		vi.stubGlobal('fetch', fetcher);
+		const result = lookupCallsign('BA4VUN');
+		await vi.advanceTimersByTimeAsync(8000);
+		expect(await result).toMatchObject({ status: 'unavailable', error: { kind: 'timeout' } });
+		expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+		expect(await lookupCallsign('BA4VUN')).toMatchObject({ status: 'found' });
+	});
+
+	it.each([
+		[502, 'server'],
+		[504, 'timeout']
+	] as const)('classifies HTTP %i', async (status, kind) => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status })));
+		expect(await lookupCallsign('BA4VUN')).toMatchObject({
+			status: 'unavailable',
+			error: { kind }
+		});
 	});
 
 	it('normalizes callsign to uppercase', async () => {

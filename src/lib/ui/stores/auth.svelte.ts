@@ -24,47 +24,59 @@ function createAuthStore() {
 		const requestId = ++profileRequestId;
 		const userId = user?.id;
 		if (!userId) {
+			loading = false;
 			profile = null;
 			error = null;
 			return;
 		}
 
+		// A token refresh for the same account should not unmount protected forms.
+		loading = !profile;
 		try {
 			const nextProfile = await getProfile(supabase, userId);
 			if (requestId !== profileRequestId) return;
+			if (nextProfile && nextProfile.id !== userId) throw new Error('Profile identity mismatch');
 			profile = nextProfile;
 			error = null;
 		} catch (cause) {
 			if (requestId !== profileRequestId) return;
+			profile = null;
 			error = toAppError(cause, 'load profile');
 			throw error;
+		} finally {
+			if (requestId === profileRequestId) loading = false;
 		}
 	}
 
 	function applySession(newSession: Session | null) {
+		if (newSession?.user.id !== user?.id) {
+			profile = null;
+			error = null;
+		}
 		session = newSession;
 		user = newSession?.user ?? null;
+		// refreshProfile publishes failures to the guard via store.error.
 		void refreshProfile().catch(() => undefined);
 	}
 
 	async function initAuth() {
 		if (listenerRegistered) return;
 		listenerRegistered = true;
-		subscription = onAuthStateChange(supabase, applySession);
-
+		// A listener event supersedes the initial snapshot, including a late failure.
+		const initialId = profileRequestId;
 		try {
+			subscription = onAuthStateChange(supabase, applySession);
 			const nextSession = await getSession(supabase);
-			session = nextSession;
-			user = nextSession?.user ?? null;
-			await refreshProfile();
+			if (initialId === profileRequestId) applySession(nextSession);
 		} catch (cause) {
+			if (initialId !== profileRequestId) return;
 			error = toAppError(cause, 'initialize authentication');
-		} finally {
 			loading = false;
 		}
 	}
 
 	function cleanup() {
+		profileRequestId++;
 		if (subscription) {
 			subscription.unsubscribe();
 			subscription = null;
