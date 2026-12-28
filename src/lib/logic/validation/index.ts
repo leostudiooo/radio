@@ -141,28 +141,33 @@ export function validateQSO(qso: QSOInsert): ValidationResult {
 		errors.push({ field: 'band', code: 'REQUIRED' });
 	}
 
-	if (qso.band && !validateBand(qso.band)) {
-		errors.push({ field: 'band', code: 'INVALID_BAND' });
-	}
-
-	if (qso.mode && !isValidMode(qso.mode)) {
-		errors.push({ field: 'mode', code: 'INVALID_MODE' });
+	if (qso.freq != null && (!Number.isFinite(qso.freq) || qso.freq <= 0)) {
+		errors.push({ field: 'freq', code: 'INVALID_FORMAT' });
 	}
 
 	if (qso.grid_square && !validateGridSquare(qso.grid_square)) {
 		errors.push({ field: 'gridSquare', code: 'INVALID_GRID' });
 	}
 
-	const mode = qso.mode ?? 'CW';
+	if (!qso.is_eyeball) {
+		if (qso.band && !validateBand(qso.band)) {
+			errors.push({ field: 'band', code: 'INVALID_BAND' });
+		}
 
-	if (qso.rst_sent && !validateRST(qso.rst_sent, mode)) {
-		errors.push({ field: 'rstSent', code: 'INVALID_RST' });
+		if (qso.mode && !isValidMode(qso.mode)) {
+			errors.push({ field: 'mode', code: 'INVALID_MODE' });
+		}
+
+		const mode = qso.mode ?? 'CW';
+
+		if (qso.rst_sent && !validateRST(qso.rst_sent, mode)) {
+			errors.push({ field: 'rstSent', code: 'INVALID_RST' });
+		}
+
+		if (qso.rst_rcvd && !validateRST(qso.rst_rcvd, mode)) {
+			errors.push({ field: 'rstRcvd', code: 'INVALID_RST' });
+		}
 	}
-
-	if (qso.rst_rcvd && !validateRST(qso.rst_rcvd, mode)) {
-		errors.push({ field: 'rstRcvd', code: 'INVALID_RST' });
-	}
-
 	return {
 		valid: errors.length === 0,
 		errors

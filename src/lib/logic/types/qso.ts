@@ -47,7 +47,10 @@ export type QSOInsert = Omit<
 	QSO,
 	'id' | 'verification_code' | 'verified_at' | 'created_at' | 'updated_at'
 >;
-export type QSOUpdate = Partial<QSOInsert>;
+type RadioField = 'band' | 'freq' | 'mode' | 'rst_sent' | 'rst_rcvd';
+export type QSOUpdate = Partial<Omit<QSOInsert, RadioField>> & {
+	[K in RadioField]?: QSOInsert[K] | null;
+};
 
 export interface QSOFilter {
 	callsign?: string;

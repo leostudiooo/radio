@@ -249,3 +249,23 @@ describe('exportADIF', () => {
 		expect(reparsed.map(comparable)).toEqual(original.map(comparable));
 	});
 });
+
+describe('Eyeball radio fields', () => {
+	it.each([
+		{ freq: 2400, mode: 'QAM/HTTPS', rst_sent: '599', rst_rcvd: '599' },
+		{ band: '13cm', mode: 'Qam/Https', rst_sent: 'hello', rst_rcvd: 'OK' },
+		{ band: '13cm', freq: 2400, mode: 'QAM/HTTPS' },
+		{}
+	])('round-trips optional fields %j', (fields) => {
+		const input = {
+			profile_id: '',
+			callsign: 'BA4VUN',
+			time_on: '2026-01-01T00:00:00Z',
+			is_eyeball: true,
+			...fields
+		};
+		const [parsed] = parseADIF(exportADIF([asQSO(input)]));
+		expect(parsed).toEqual(input);
+		expect(validateQSO({ ...parsed, profile_id: 'owner' }).valid).toBe(true);
+	});
+});

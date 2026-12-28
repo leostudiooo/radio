@@ -128,10 +128,10 @@ function assignGenericField(
 			qso.callsign = value.toUpperCase();
 			break;
 		case 'band':
-			qso.band = value.toLowerCase();
+			qso.band = value;
 			break;
 		case 'mode':
-			qso.mode = value.toUpperCase();
+			qso.mode = value;
 			break;
 		case 'submode':
 			qso.submode = value.toUpperCase();
@@ -273,6 +273,12 @@ function parseRecord(record: string): QSOInsert | undefined {
 
 	if (qso.prop_mode === 'EYE') {
 		qso.is_eyeball = true;
+	}
+
+	// The Eyeball flag can follow BAND and MODE in the record.
+	if (!qso.is_eyeball) {
+		if (qso.band) qso.band = qso.band.toLowerCase();
+		if (qso.mode) qso.mode = qso.mode.toUpperCase();
 	}
 
 	return hasRequiredFields(qso) ? qso : undefined;

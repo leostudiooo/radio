@@ -8,7 +8,7 @@
 	import AdminGuard from '$lib/ui/components/AdminGuard.svelte';
 	import { getQSOById, updateQSO, deleteQSO } from '$lib/logic/data/qso';
 	import { runAuthenticated } from '$lib/logic/auth';
-	import type { QSO, QSOInsert } from '$lib/logic/types/qso';
+	import type { QSO, QSOInsert, QSOUpdate } from '$lib/logic/types/qso';
 	import QSOForm from '$lib/ui/components/QSOForm.svelte';
 	import LoadingSpinner from '$lib/ui/components/LoadingSpinner.svelte';
 	import EmptyState from '$lib/ui/components/EmptyState.svelte';
@@ -46,7 +46,13 @@
 
 	async function handleSubmit(data: QSOInsert, signal?: AbortSignal) {
 		try {
-			const { profile_id, ...update } = data;
+			const { profile_id, ...fields } = data;
+			const update: QSOUpdate = { ...fields };
+			if (data.is_eyeball || qso?.is_eyeball) {
+				for (const key of ['band', 'freq', 'mode', 'rst_sent', 'rst_rcvd'] as const) {
+					if (fields[key] === undefined) update[key] = null;
+				}
+			}
 			void profile_id;
 			await runAuthenticated(
 				supabase,

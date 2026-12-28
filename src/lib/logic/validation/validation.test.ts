@@ -172,3 +172,28 @@ describe('QSO validation helpers', () => {
 		});
 	});
 });
+
+describe('Eyeball validation boundary', () => {
+	it('keeps custom radio fields exclusive to Eyeball', () => {
+		const qso = createQSO({
+			band: '13cm',
+			freq: 2400,
+			mode: 'QAM/HTTPS',
+			rst_sent: 'hello',
+			rst_rcvd: 'OK'
+		});
+		expect(validateQSO({ ...qso, is_eyeball: true }).valid).toBe(true);
+		expect(validateQSO(qso).errors.map((e) => e.field)).toEqual([
+			'band',
+			'mode',
+			'rstSent',
+			'rstRcvd'
+		]);
+	});
+	it.each([NaN, Infinity, 0, -1])('rejects invalid MHz %s even for Eyeball', (freq) => {
+		expect(validateQSO(createQSO({ is_eyeball: true, freq })).errors).toContainEqual({
+			field: 'freq',
+			code: 'INVALID_FORMAT'
+		});
+	});
+});

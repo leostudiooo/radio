@@ -164,7 +164,8 @@
 		{ value: 'standard', label: t.qso.standardLog }
 	]);
 
-	const recentFrequencyOptions = $derived(getRecentFrequencyOptions(recentQSOs));
+	const radioQSOs = $derived(recentQSOs.filter((qso) => !qso.is_eyeball));
+	const recentFrequencyOptions = $derived(getRecentFrequencyOptions(radioQSOs));
 	const powerOptions = $derived(getPowerOptions(recentQSOs));
 
 	const activeRigOptions = $derived(getActiveRigOptions(activeEquipment));
@@ -744,7 +745,7 @@
 		saved = false;
 		if (formMode === 'create' && value && BAND_FREQ[value]) {
 			freq = String(BAND_FREQ[value]);
-			applyModeDefault(modeForFrequency(recentQSOs, freq));
+			applyModeDefault(modeForFrequency(radioQSOs, freq));
 		}
 	}
 
@@ -754,7 +755,7 @@
 		if (isEyeball) return;
 		const detected = bandFromFrequency(value);
 		if (detected) band = detected;
-		applyModeDefault(modeForFrequency(recentQSOs, value));
+		applyModeDefault(modeForFrequency(radioQSOs, value));
 	}
 
 	function handleModeChange(value: string) {
@@ -779,7 +780,7 @@
 		logMode = value;
 		saved = false;
 
-		if (value === 'quick' && formMode === 'create') {
+		if (!isEyeball && value === 'quick' && formMode === 'create') {
 			const next = applyQuickModeDefaults({
 				logMode,
 				mode: qsoMode,
@@ -806,7 +807,7 @@
 		freq = option.freq;
 		const detected = option.band ?? bandFromFrequency(option.freq);
 		if (detected) band = detected;
-		applyModeDefault(option.mode ?? modeForFrequency(recentQSOs, option.freq), true);
+		applyModeDefault(option.mode ?? modeForFrequency(radioQSOs, option.freq), true);
 		saved = false;
 	}
 
@@ -835,9 +836,9 @@
 			callsign: callsign.trim().toUpperCase(),
 			time_on: normalizedTimeOn,
 			time_off: timeOff || undefined,
-			band: isEyeball ? undefined : band || undefined,
-			freq: isEyeball ? undefined : freq ? parseFloat(freq) : undefined,
-			mode: qsoMode || undefined,
+			band: band.trim() || undefined,
+			freq: freq.trim() ? Number(freq) : undefined,
+			mode: qsoMode.trim() || undefined,
 			rst_sent: rstSent || undefined,
 			rst_rcvd: rstRcvd || undefined,
 			is_eyeball: isEyeball,
@@ -984,6 +985,7 @@
 		autofillCqZone = undefined;
 		autofillItuZone = undefined;
 		autofillCont = undefined;
+		isEyeball = false;
 		band = logMode === 'quick' ? '70cm' : '';
 		freq = '';
 		qsoMode = logMode === 'quick' ? 'FM' : '';
@@ -1030,6 +1032,16 @@
 
 	const numericType = $derived(formMode === 'create' ? 'number' : 'text');
 </script>
+
+{#snippet eyeballFields()}
+	<FormInput label={t.qso.band} bind:value={band} />
+	<FormInput label={t.qso.freq} bind:value={freq} placeholder={t.common.placeholder.freq}>
+		{#snippet suffix()}
+			<span class="text-[var(--text-body)]">{t.common.unit.mhz}</span>
+		{/snippet}
+	</FormInput>
+	<FormInput label={t.qso.mode} bind:value={qsoMode} />
+{/snippet}
 
 <svelte:head>
 	<title>{formMode === 'create' ? t.qso.newQSO : t.qso.editQSO}{SITE_CONFIG.pageTitleSuffix}</title>
@@ -1152,7 +1164,9 @@
 						<Button variant="secondary" onclick={useNow}>{t.qso.now}</Button>
 					</div>
 
-					{#if !isEyeball}
+					{#if isEyeball}
+						{@render eyeballFields()}
+					{:else}
 						<FormSelect
 							label={t.qso.band}
 							value={band}
@@ -1194,16 +1208,15 @@
 								{/each}
 							</div>
 						</div>
+
+						<FormSelect
+							label={t.qso.mode}
+							value={qsoMode}
+							options={modeOptions}
+							placeholder={t.common.select.mode}
+							onchange={handleModeChange}
+						/>
 					{/if}
-
-					<FormSelect
-						label={t.qso.mode}
-						value={qsoMode}
-						options={modeOptions}
-						placeholder={t.common.select.mode}
-						onchange={handleModeChange}
-					/>
-
 					<div class="grid grid-cols-2 gap-[var(--space-4)] sm:col-span-2">
 						<FormInput
 							label={t.qso.rstSent}
@@ -1368,7 +1381,9 @@
 
 					<FormTime label={t.qso.timeOff} value={timePartOff} onchange={handleTimeOffChange} />
 
-					{#if !isEyeball}
+					{#if isEyeball}
+						{@render eyeballFields()}
+					{:else}
 						{#if formMode === 'create'}
 							<FormSelect
 								label={t.qso.band}
@@ -1409,25 +1424,24 @@
 								{/snippet}
 							</FormInput>
 						{/if}
-					{/if}
 
-					{#if formMode === 'create'}
-						<FormSelect
-							label={t.qso.mode}
-							value={qsoMode}
-							options={modeOptions}
-							placeholder={t.common.select.mode}
-							onchange={handleModeChange}
-						/>
-					{:else}
-						<FormSelect
-							label={t.qso.mode}
-							bind:value={qsoMode}
-							options={modeOptions}
-							placeholder={t.common.select.mode}
-						/>
+						{#if formMode === 'create'}
+							<FormSelect
+								label={t.qso.mode}
+								value={qsoMode}
+								options={modeOptions}
+								placeholder={t.common.select.mode}
+								onchange={handleModeChange}
+							/>
+						{:else}
+							<FormSelect
+								label={t.qso.mode}
+								bind:value={qsoMode}
+								options={modeOptions}
+								placeholder={t.common.select.mode}
+							/>
+						{/if}
 					{/if}
-
 					<div class="grid grid-cols-2 gap-[var(--space-4)] sm:col-span-2">
 						{#if formMode === 'create'}
 							<FormInput
