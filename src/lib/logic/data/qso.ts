@@ -1,3 +1,4 @@
+import { readAllPages } from './pagination';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
 	PaginatedResult,
@@ -184,18 +185,7 @@ function nextDay(dateStr: string): string {
 	return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
 }
 
-export async function getQSOs(
-	supabase: SupabaseClient,
-	filter: QSOFilter = {},
-	sort: QSOSort = { field: 'time_on', direction: 'desc' },
-	page?: number,
-	limit?: number
-): Promise<PaginatedResult<QSO>> {
-	const currentPage = normalizePage(page);
-	const pageLimit = normalizeLimit(limit);
-	const from = (currentPage - 1) * pageLimit;
-	const to = from + pageLimit - 1;
-
+function qsoQuery(supabase: SupabaseClient, filter: QSOFilter) {
 	let query = supabase.from('qsos').select(QSO_COLUMNS, { count: 'exact' });
 
 	if (filter.callsign) {
@@ -222,14 +212,46 @@ export async function getQSOs(
 		query = query.eq('country', filter.country);
 	}
 
+	return query;
+}
+
+export function getAllQSOs(supabase: SupabaseClient, filter: QSOFilter = {}, signal?: AbortSignal) {
+	return readAllPages<QSO>(
+		'export QSOs',
+		(from, to, pageSignal) =>
+			qsoQuery(supabase, filter)
+				.order('time_on', { ascending: false })
+				.order('id', { ascending: true })
+				.range(from, to)
+				.abortSignal(pageSignal),
+		signal
+	);
+}
+
+export async function getQSOs(
+	supabase: SupabaseClient,
+	filter: QSOFilter = {},
+	sort: QSOSort = { field: 'time_on', direction: 'desc' },
+	page?: number,
+	limit?: number,
+	externalSignal?: AbortSignal
+): Promise<PaginatedResult<QSO>> {
+	const currentPage = normalizePage(page);
+	const pageLimit = normalizeLimit(limit);
+	const from = (currentPage - 1) * pageLimit;
+	const to = from + pageLimit - 1;
+
+	const query = qsoQuery(supabase, filter);
 	const { data, error, count } = await withDeadline(
 		'list QSOs',
 		DATABASE_READ_DEADLINE_MS,
 		(signal) =>
 			query
 				.order(sort.field, { ascending: sort.direction === 'asc' })
+				.order('id', { ascending: true })
 				.range(from, to)
-				.abortSignal(signal)
+				.abortSignal(signal),
+		externalSignal
 	);
 
 	if (error) {
@@ -331,9 +353,17 @@ export async function updateQSO(
 	return data as QSO;
 }
 
-export async function deleteQSO(supabase: SupabaseClient, id: string): Promise<string> {
-	const { data, error } = await withDeadline('delete QSO', DATABASE_WRITE_DEADLINE_MS, (signal) =>
-		supabase.from('qsos').delete().eq('id', id).select('id').abortSignal(signal).maybeSingle()
+export async function deleteQSO(
+	supabase: SupabaseClient,
+	id: string,
+	externalSignal?: AbortSignal
+): Promise<string> {
+	const { data, error } = await withDeadline(
+		'delete QSO',
+		DATABASE_WRITE_DEADLINE_MS,
+		(signal) =>
+			supabase.from('qsos').delete().eq('id', id).select('id').abortSignal(signal).maybeSingle(),
+		externalSignal
 	);
 
 	if (error) {
@@ -414,27 +444,20 @@ export async function bulkCreateQSOs(
 }
 
 export async function getQSOStats(supabase: SupabaseClient): Promise<QSOStats> {
-	const { data, error, count } = await withDeadline(
-		'load QSO statistics',
-		DATABASE_READ_DEADLINE_MS,
-		(signal) =>
-			supabase
-				.from('qsos')
-				.select('callsign, country, grid_square', { count: 'exact' })
-				.abortSignal(signal)
+	const rows = await readAllPages('load QSO statistics', (from, to, signal) =>
+		supabase
+			.from('qsos')
+			.select('id, callsign, country, grid_square', { count: 'exact' })
+			.order('id', { ascending: true })
+			.range(from, to)
+			.abortSignal(signal)
 	);
-
-	if (error) {
-		throw toAppError(error, 'load QSO statistics');
-	}
-
-	const rows = (data ?? []) as Array<Pick<QSO, 'callsign' | 'country' | 'grid_square'>>;
 	const callsigns = new Set(rows.map((row) => row.callsign).filter(Boolean));
 	const countries = new Set(rows.map((row) => row.country).filter(Boolean));
 	const grids = new Set(rows.map((row) => row.grid_square).filter(Boolean));
 
 	return {
-		totalQSOs: count ?? rows.length,
+		totalQSOs: rows.length,
 		uniqueCallsigns: callsigns.size,
 		uniqueCountries: countries.size,
 		uniqueGrids: grids.size

@@ -13,6 +13,8 @@ import {
 type QueryResult<T> = { data: T; error: Error | null };
 
 type QslQuery<TList> = PromiseLike<QueryResult<TList>> & {
+	order: ReturnType<typeof vi.fn>;
+	range: ReturnType<typeof vi.fn>;
 	select: ReturnType<typeof vi.fn>;
 	insert: ReturnType<typeof vi.fn>;
 	update: ReturnType<typeof vi.fn>;
@@ -55,6 +57,8 @@ function createQslQuery<TList, TSingle>(options: {
 }): QslQuery<TList> {
 	const query: Partial<QslQuery<TList>> = {};
 
+	query.order = vi.fn(() => query);
+	query.range = vi.fn(() => query);
 	query.select = vi.fn(() => query);
 	query.insert = vi.fn(() => query);
 	query.update = vi.fn(() => query);
@@ -65,7 +69,10 @@ function createQslQuery<TList, TSingle>(options: {
 	query.single = vi.fn(async () => options.singleResult);
 	query.maybeSingle = vi.fn(async () => options.singleResult);
 	query.then = ((onfulfilled, onrejected) =>
-		Promise.resolve(options.listResult).then(onfulfilled, onrejected)) as QslQuery<TList>['then'];
+		Promise.resolve({
+			...options.listResult,
+			count: Array.isArray(options.listResult.data) ? options.listResult.data.length : null
+		}).then(onfulfilled, onrejected)) as QslQuery<TList>['then'];
 
 	return query as QslQuery<TList>;
 }

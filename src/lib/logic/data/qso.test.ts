@@ -205,7 +205,8 @@ describe('QSO data helpers', () => {
 			{ method: 'eq', field: 'mode', value: 'SSB' },
 			{ method: 'eq', field: 'country', value: 'United States' }
 		]);
-		expect(query.ordered).toEqual({ field: 'time_on', ascending: true });
+		expect(query.order).toHaveBeenNthCalledWith(1, 'time_on', { ascending: true });
+		expect(query.ordered).toEqual({ field: 'id', ascending: true });
 		expect(query.ranged).toEqual({ from: 5, to: 9 });
 	});
 

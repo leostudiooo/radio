@@ -1,3 +1,4 @@
+import { readAllPages } from './pagination';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type {
 	QSLCard,
@@ -43,7 +44,7 @@ function accumulateStatus(stats: QSLStats, status: QSLStatus | null | undefined)
 	stats.byStatus[status] += 1;
 }
 
-function buildQSLStats(cards: QSLCard[]): QSLStats {
+export function buildQSLStats(cards: QSLCard[]): QSLStats {
 	const stats = createEmptyQSLStats();
 
 	stats.total = cards.length;
@@ -94,35 +95,37 @@ export async function getQSLCardsByQSO(
 
 export async function getQSLCards(
 	supabase: SupabaseClient,
-	filter?: { method?: QSLMethod; status?: QSLStatus }
+	filter?: { method?: QSLMethod; status?: QSLStatus },
+	externalSignal?: AbortSignal
 ): Promise<QSLCard[]> {
-	let query = supabase.from('qsl_cards').select(QSL_COLUMNS);
-
-	if (filter?.method) {
-		query = query.eq('method', filter.method);
-	}
-
-	if (filter?.status) {
-		query = query.or(`sent_status.eq.${filter.status},received_status.eq.${filter.status}`);
-	}
-
-	const { data, error } = await withDeadline(
+	return readAllPages<QSLCard>(
 		'list QSL cards',
-		DATABASE_READ_DEADLINE_MS,
-		(signal) => query.abortSignal(signal)
+		(from, to, signal) => {
+			let query = supabase.from('qsl_cards').select(QSL_COLUMNS, { count: 'exact' });
+
+			if (filter?.method) {
+				query = query.eq('method', filter.method);
+			}
+
+			if (filter?.status) {
+				query = query.or(`sent_status.eq.${filter.status},received_status.eq.${filter.status}`);
+			}
+
+			return query
+				.order('created_at', { ascending: false })
+				.order('id')
+				.range(from, to)
+				.abortSignal(signal);
+		},
+		externalSignal
 	);
-
-	if (error) {
-		throw toAppError(error, 'list QSL cards');
-	}
-
-	return (data ?? []) as QSLCard[];
 }
 
 export async function updateQSLCard(
 	supabase: SupabaseClient,
 	id: string,
-	updates: QSLCardUpdate
+	updates: QSLCardUpdate,
+	externalSignal?: AbortSignal
 ): Promise<QSLCard> {
 	const { data, error } = await withDeadline(
 		'update QSL card',
@@ -134,7 +137,8 @@ export async function updateQSLCard(
 				.eq('id', id)
 				.select('*')
 				.abortSignal(signal)
-				.maybeSingle()
+				.maybeSingle(),
+		externalSignal
 	);
 
 	if (error) {
@@ -166,8 +170,11 @@ export async function deleteQSLCard(supabase: SupabaseClient, id: string): Promi
 	return String(data.id);
 }
 
-export async function getQSLStats(supabase: SupabaseClient): Promise<QSLStats> {
-	const cards = await getQSLCards(supabase);
+export async function getQSLStats(
+	supabase: SupabaseClient,
+	signal?: AbortSignal
+): Promise<QSLStats> {
+	const cards = await getQSLCards(supabase, undefined, signal);
 
 	return buildQSLStats(cards);
 }
