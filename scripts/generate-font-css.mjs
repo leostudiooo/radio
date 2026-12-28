@@ -12,8 +12,8 @@ const wranglerBin = path.join(root, 'node_modules/.bin/wrangler');
 const cssOutputPath = path.join(root, 'src/lib/generated/fonts.css');
 const linksOutputPath = path.join(root, 'src/lib/generated/font-links.ts');
 
-const fontAssetOrigin = trimTrailingSlash(process.env.PUBLIC_FONT_ASSET_ORIGIN);
-const cjkFontAssetOrigin = trimTrailingSlash(process.env.PUBLIC_CJK_FONT_ASSET_ORIGIN);
+const bundledHash = '4f4de069141f3fda';
+const refreshSubsets = Boolean(process.env.PUBLIC_CJK_FONT_ASSET_ORIGIN);
 const fontR2Bucket = process.env.FONT_R2_BUCKET ?? 'fonts';
 
 const cjkSourceDirs = ['src/lib/i18n/zh', 'src/lib/i18n/i18n-util.ts', 'src/lib/ui', 'src/routes'];
@@ -61,28 +61,23 @@ await Promise.all([
 	)
 ]);
 
-function trimTrailingSlash(value) {
-	return value?.replace(/\/+$/, '');
-}
-
 async function createSourceHanSansFontFaces() {
-	if (!cjkFontAssetOrigin) {
-		return '';
-	}
-
 	const chars = await collectCjkCharacters();
 	if (!chars) {
 		return '';
 	}
 
-	const hash = createHash('sha256')
-		.update(sourceHanSansVersion)
-		.update('\0')
-		.update(chars)
-		.digest('hex')
-		.slice(0, 16);
+	const hash = !refreshSubsets
+		? bundledHash
+		: createHash('sha256')
+				.update(sourceHanSansVersion)
+				.update('\0')
+				.update(chars)
+				.digest('hex')
+				.slice(0, 16);
 
 	const fontFaces = [];
+	const generated = new Set();
 
 	for (const [weight, filename] of sourceHanSansFiles) {
 		const subsetKey = [
@@ -92,8 +87,12 @@ async function createSourceHanSansFontFaces() {
 			`${path.basename(filename, '.otf')}.woff2`
 		].join('/');
 
-		if (!(await ensureSourceHanSansSubset(chars, filename, subsetKey))) {
-			continue;
+		if (hash !== bundledHash && !generated.has(subsetKey)) {
+			const subset = await getSourceHanSansSubset(chars, filename, subsetKey);
+			const output = path.join(root, 'static/fonts', subsetKey);
+			await mkdir(path.dirname(output), { recursive: true });
+			await writeFile(output, subset);
+			generated.add(subsetKey);
 		}
 
 		fontFaces.push(
@@ -104,7 +103,7 @@ async function createSourceHanSansFontFaces() {
 				`\tfont-weight: ${weight};`,
 				'\tfont-stretch: normal;',
 				'\tfont-style: normal;',
-				`\tsrc: url('${cjkFontAssetOrigin}/${subsetKey}') format('woff2');`,
+				`\tsrc: url('/fonts/${subsetKey}')\n\t\tformat('woff2');`,
 				'}'
 			].join('\n')
 		);
@@ -114,13 +113,9 @@ async function createSourceHanSansFontFaces() {
 }
 
 function createIosevkaFontFaces() {
-	if (!fontAssetOrigin) {
-		return '';
-	}
-
 	return iosevkaFiles
 		.map(([family, weight, filename]) => {
-			const url = `${fontAssetOrigin}/fonts/iosevka/34.6.1/${filename}`;
+			const url = `/fonts/iosevka/34.6.1/${filename}`;
 
 			return [
 				'@font-face {',
@@ -136,11 +131,12 @@ function createIosevkaFontFaces() {
 		.join('\n\n');
 }
 
-async function ensureSourceHanSansSubset(chars, filename, subsetKey) {
-	if (await r2ObjectExists(subsetKey)) {
-		return true;
+async function getSourceHanSansSubset(chars, filename, subsetKey) {
+	try {
+		return await getR2Object(subsetKey);
+	} catch (error) {
+		if (!isMissingR2ObjectError(error)) throw error;
 	}
-
 	const sourceKey = ['source/source-han-sans-cn', sourceHanSansVersion, filename].join('/');
 	const sourceFont = await getR2Object(sourceKey);
 	const subset = await subsetFont(Buffer.from(sourceFont), chars, {
@@ -152,20 +148,7 @@ async function ensureSourceHanSansSubset(chars, filename, subsetKey) {
 		'cache-control': 'public, max-age=31536000, immutable'
 	});
 
-	return true;
-}
-
-async function r2ObjectExists(key) {
-	try {
-		await getR2Object(key);
-		return true;
-	} catch (error) {
-		if (isMissingR2ObjectError(error)) {
-			return false;
-		}
-
-		throw error;
-	}
+	return subset;
 }
 
 async function getR2Object(key) {
@@ -219,6 +202,7 @@ async function runWrangler(args) {
 		try {
 			await execFileAsync(wranglerBin, args, {
 				cwd: root,
+				timeout: 60000,
 				maxBuffer: 1024 * 1024 * 8
 			});
 			return;
