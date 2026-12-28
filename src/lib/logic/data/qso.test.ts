@@ -135,6 +135,16 @@ function createSupabase(query: AnyQueryMock | AnyQueryMock[]): SupabaseClient {
 }
 
 describe('QSO data helpers', () => {
+	it('resolves frequency before matching and inserting an imported QSO', async () => {
+		const lookup = new QueryMock<QSO[]>({ data: [], error: null });
+		const write = new QueryMock<QSO>({ data: createQSORecord(), error: null });
+		const result = await bulkCreateQSOs(createSupabase([lookup, write]), [
+			createQSOInsert({ band: undefined, freq: 14.074 }),
+			createQSOInsert()
+		]);
+		expect(write.inserted).toMatchObject({ band: '20m' });
+		expect(result.skippedDuplicates).toHaveLength(1);
+	});
 	it('creates a validated QSO and returns the inserted row', async () => {
 		const qso = createQSORecord();
 		const duplicateQuery = new QueryMock<QSO[]>({ data: [], error: null });

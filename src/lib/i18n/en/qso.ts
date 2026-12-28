@@ -130,7 +130,8 @@ const qso = {
 		freq: { INVALID_FORMAT: 'Invalid frequency' },
 		rstSent: { INVALID_RST: 'Invalid RST sent' },
 		rstRcvd: { INVALID_RST: 'Invalid RST received' },
-		gridSquare: { INVALID_FORMAT: 'Invalid grid square' },
+		mode: { INVALID_MODE: 'Invalid mode' },
+		gridSquare: { INVALID_GRID: 'Invalid grid square' },
 		numeric: { INVALID_FORMAT: 'Enter valid numbers in numeric fields.' },
 		timeOff: {
 			INVALID_FORMAT: 'Invalid end time',

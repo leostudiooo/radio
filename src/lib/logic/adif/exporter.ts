@@ -1,16 +1,13 @@
+import { parseISO } from 'date-fns';
 import type { QSO } from '$lib/logic/types/qso';
 import { DB_TO_ADIF_MAP } from './fields';
 
-function adifDate(isoTs: string): string {
-	const match = isoTs.match(/^(\d{4})-(\d{2})-(\d{2})/);
-	if (!match) return '';
-	return `${match[1]}${match[2]}${match[3]}`;
-}
-
-function adifTime(isoTs: string): string {
-	const match = isoTs.match(/T(\d{2}):(\d{2}):(\d{2})/);
-	if (!match) return '';
-	return `${match[1]}${match[2]}${match[3]}`;
+function timestampFields(dateField: string, timeField: string, timestamp: string) {
+	const utc = parseISO(timestamp).toISOString();
+	return [
+		fieldRecord(dateField, utc.slice(0, 10).replaceAll('-', '')),
+		fieldRecord(timeField, utc.slice(11, 19).replaceAll(':', ''))
+	];
 }
 
 function fieldRecord(field: string, value: string): string {
@@ -28,21 +25,9 @@ export function exportADIF(qsos: QSO[]): string {
 	];
 
 	for (const qso of qsos) {
-		const fields: string[] = [];
-
-		if (qso.time_on) {
-			const date = adifDate(qso.time_on);
-			const time = adifTime(qso.time_on);
-			if (date) fields.push(fieldRecord('QSO_DATE', date));
-			if (time) fields.push(fieldRecord('TIME_ON', time));
-		}
-
-		if (qso.time_off) {
-			const dateOff = adifDate(qso.time_off);
-			const timeOff = adifTime(qso.time_off);
-			if (dateOff) fields.push(fieldRecord('QSO_DATE_OFF', dateOff));
-			if (timeOff) fields.push(fieldRecord('TIME_OFF', timeOff));
-		}
+		if (!qso.callsign?.trim() || !qso.time_on) throw new Error(`Invalid QSO: ${qso.id}`);
+		const fields = timestampFields('QSO_DATE', 'TIME_ON', qso.time_on);
+		if (qso.time_off) fields.push(...timestampFields('QSO_DATE_OFF', 'TIME_OFF', qso.time_off));
 
 		const skipFields = new Set(['time_on', 'time_off']);
 		for (const [dbField, adifField] of Object.entries(DB_TO_ADIF_MAP)) {

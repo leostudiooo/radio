@@ -126,5 +126,5 @@ export type Mode = (typeof MODES)[number];
 export const CONTINENTS = ['NA', 'SA', 'EU', 'AF', 'AS', 'OC'] as const;
 export type Continent = (typeof CONTINENTS)[number];
 
-export const ADIF_QSL_STATUS = ['Y', 'N', 'R', 'Q'] as const;
+export const ADIF_QSL_STATUS = ['Y', 'N', 'R', 'Q', 'I'] as const;
 export type ADIFQSLStatus = (typeof ADIF_QSL_STATUS)[number];

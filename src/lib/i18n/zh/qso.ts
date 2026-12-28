@@ -130,7 +130,8 @@ const qso = {
 		freq: { INVALID_FORMAT: '频率格式无效' },
 		rstSent: { INVALID_RST: '发送 RST 无效' },
 		rstRcvd: { INVALID_RST: '接收 RST 无效' },
-		gridSquare: { INVALID_FORMAT: '网格定位格式无效' },
+		mode: { INVALID_MODE: '通联模式无效' },
+		gridSquare: { INVALID_GRID: '网格定位格式无效' },
 		numeric: { INVALID_FORMAT: '数值字段必须填写有效数字' },
 		timeOff: {
 			INVALID_FORMAT: '结束时间无效',

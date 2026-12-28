@@ -4,8 +4,10 @@
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { settingsStore } from '$lib/ui/stores/settings.svelte';
 	import { toastStore } from '$lib/ui/stores/toast.svelte';
-	import { parseADIF, exportADIF } from '$lib/logic/adif';
-	import { bulkCreateQSOs, getQSOs } from '$lib/logic/data/qso';
+	import { onDestroy } from 'svelte';
+	import { parseADIFWithReport } from '$lib/logic/adif/parser';
+	import { exportADIF } from '$lib/logic/adif';
+	import { bulkCreateQSOs, getAllQSOs } from '$lib/logic/data/qso';
 	import { runAuthenticated } from '$lib/logic/auth';
 	import {
 		DATABASE_WRITE_DEADLINE_MS,
@@ -13,7 +15,7 @@
 		withDeadline
 	} from '$lib/logic/deadline';
 	import { BANDS, MODES } from '$lib/logic/types/qso';
-	import type { QSOInsert, QSO } from '$lib/logic/types/qso';
+	import type { QSOInsert } from '$lib/logic/types/qso';
 	import type { Column } from '$lib/ui/components/DataTable';
 	import { buildQSOFilter } from '$lib/ui/utils/filters';
 
@@ -45,8 +47,25 @@
 
 	let activeTab = $state<ActiveTab>('import');
 	let importStep = $state<ImportStep>('upload');
-	let parsedQSOs = $state<QSOInsert[]>([]);
+	let report = $state.raw<ReturnType<typeof parseADIFWithReport>>({ records: [], errors: [] });
+	const total = $derived(report.records.length + report.errors.length);
+	const lifetime = new AbortController();
+	onDestroy(() => {
+		lifetime.abort();
+		cancelImport();
+	});
+
+	let steps = $state<HTMLDivElement>();
+	$effect(() => {
+		const current = steps?.querySelector<HTMLElement>(`[data-step="${importStep}"]`);
+		if (!steps || !current) return;
+		const track = steps.getBoundingClientRect();
+		const item = current.getBoundingClientRect();
+		if (item.left < track.left) steps.scrollLeft += item.left - track.left;
+		else if (item.right > track.right) steps.scrollLeft += item.right - track.right;
+	});
 	let importSuccess = $state(0);
+	let interrupted = $state(false);
 	let importErrors = $state(0);
 	let importSkippedDuplicates = $state(0);
 	let importPossibleDuplicates = $state(0);
@@ -66,6 +85,7 @@
 	let exporting = $state(false);
 
 	const previewColumns: Column[] = $derived([
+		{ key: 'recordNumber', header: '#' },
 		{ key: 'callsign', header: t.qso.callsign },
 		{
 			key: 'qsoDate',
@@ -112,11 +132,13 @@
 					reader.onabort = () => reject(signal.reason ?? new Error('ADIF file read aborted'));
 					reader.onloadend = () => signal.removeEventListener('abort', abort);
 					reader.readAsText(file);
-				})
+				}),
+			lifetime.signal
 		);
 	}
 
 	async function handleFile(file: File) {
+		if (parsingFile) return;
 		if (file.size > MAX_ADIF_FILE_SIZE) {
 			toastStore.error(t.adif.fileTooLarge);
 			return;
@@ -124,27 +146,36 @@
 
 		parsingFile = true;
 		try {
-			const qsos = parseADIF(await readFile(file));
-			if (qsos.length === 0) {
+			const content = await readFile(file);
+			if (lifetime.signal.aborted) return;
+			report = parseADIFWithReport(content);
+			if (!total) {
 				toastStore.error(t.adif.parseError);
 				return;
 			}
-			parsedQSOs = qsos;
+
 			importStep = 'preview';
 		} catch {
-			toastStore.error(t.adif.readFailed);
+			if (!lifetime.signal.aborted) toastStore.error(t.adif.readFailed);
 		} finally {
 			parsingFile = false;
 		}
 	}
 
 	async function handleImport() {
-		if (importing) return;
+		if (importing || !report.records.length) return;
 		const profileId = authStore.user?.id;
-		if (!profileId) {
+		if (!profileId || !authStore.isAdmin) {
 			toastStore.error(t.common.error);
 			return;
 		}
+		// Supply the profile on each row so bulk results retain the original object identity.
+		const rows = report.records.map(({ qso }) => ({ ...qso, profile_id: profileId }));
+		const numbers = new Map<QSOInsert, number>(
+			rows.map((row, i) => [row, report.records[i].recordNumber])
+		);
+		const identify = (qso: QSOInsert) => `#${numbers.get(qso) ?? '?'} ${qso.callsign}`;
+		interrupted = false;
 		importing = true;
 		importProcessed = 0;
 		importController = new AbortController();
@@ -153,43 +184,47 @@
 				supabase,
 				'import ADIF',
 				(operationSignal) =>
-					bulkCreateQSOs(supabase, parsedQSOs, {
-						profileId,
+					bulkCreateQSOs(supabase, rows, {
 						signal: operationSignal,
 						onProgress: (processed) => {
-							importProcessed = processed;
+							if (!operationSignal.aborted) importProcessed = processed;
 						}
 					}),
 				Math.min(
 					30 * 60 * 1000,
-					Math.max(DATABASE_WRITE_DEADLINE_MS, parsedQSOs.length * DATABASE_WRITE_DEADLINE_MS)
+					Math.max(DATABASE_WRITE_DEADLINE_MS, report.records.length * DATABASE_WRITE_DEADLINE_MS)
 				),
 				importController.signal
 			);
+			if (lifetime.signal.aborted) return;
 			importSuccess = result.success.length;
-			importErrors = result.errors.length;
+			importErrors = report.errors.length + result.errors.length;
 			importSkippedDuplicates = result.skippedDuplicates.length;
 			importPossibleDuplicates = result.possibleDuplicates.length;
-			importErrorDetails = result.errors.map(({ qso, kind }) => `${qso.callsign || '?'}: ${kind}`);
+			importErrorDetails = result.errors.map(
+				({ qso, kind, error }) => `${identify(qso)}: ${kind} — ${error}`
+			);
 			importDuplicateDetails = [
 				...result.skippedDuplicates.map(
-					({ qso }) => `${qso.callsign || '?'}: ${t.adif.exactDuplicateDetail}`
+					({ qso }) => `${identify(qso)}: ${t.adif.exactDuplicateDetail}`
 				),
 				...result.possibleDuplicates.map(
 					({ qso, matches }) =>
-						`${qso.callsign || '?'}: ${t.adif.possibleDuplicateDetail.replace('{count}', String(matches.length))}`
+						`${identify(qso)}: ${t.adif.possibleDuplicateDetail.replace('{count}', String(matches.length))}`
 				)
 			];
 			importStep = 'result';
-			toastStore.success(
-				t.adif.importResult
-					.replace('{success}', String(importSuccess))
-					.replace('{duplicates}', String(importSkippedDuplicates))
-					.replace('{possible}', String(importPossibleDuplicates))
-					.replace('{errors}', String(importErrors))
-			);
-		} catch {
-			toastStore.error(t.common.error);
+			const summary = t.adif.importResult
+				.replace('{success}', String(importSuccess))
+				.replace('{duplicates}', String(importSkippedDuplicates))
+				.replace('{possible}', String(importPossibleDuplicates))
+				.replace('{errors}', String(importErrors));
+			if (importErrors) toastStore.error(summary);
+			else toastStore.success(summary);
+		} catch (error) {
+			interrupted = true;
+			if (!lifetime.signal.aborted)
+				toastStore.error(error instanceof Error ? error.message : t.common.error);
 		} finally {
 			importing = false;
 			importController = null;
@@ -202,8 +237,9 @@
 
 	function resetImport() {
 		cancelImport();
+		interrupted = false;
 		importStep = 'upload';
-		parsedQSOs = [];
+		report = { records: [], errors: [] };
 		importSuccess = 0;
 		importErrors = 0;
 		importSkippedDuplicates = 0;
@@ -214,9 +250,10 @@
 	}
 
 	async function handleExport() {
+		if (exporting) return;
 		exporting = true;
 		try {
-			const result = await getQSOs(
+			const qsos = await getAllQSOs(
 				supabase,
 				buildQSOFilter({
 					callsign: filterCallsign,
@@ -225,12 +262,9 @@
 					dateFrom: filterDateFrom,
 					dateTo: filterDateTo
 				}),
-				{ field: 'time_on', direction: 'desc' },
-				1,
-				10000
+				lifetime.signal
 			);
-			const qsos = result.data as QSO[];
-
+			if (lifetime.signal.aborted) return;
 			if (qsos.length === 0) {
 				toastStore.info(t.adif.noQSOsToExport);
 				return;
@@ -254,8 +288,9 @@
 			URL.revokeObjectURL(url);
 
 			toastStore.success(t.adif.exported.replace('{count}', String(qsos.length)));
-		} catch {
-			toastStore.error(t.common.error);
+		} catch (error) {
+			if (!lifetime.signal.aborted)
+				toastStore.error(error instanceof Error ? error.message : t.common.error);
 		} finally {
 			exporting = false;
 		}
@@ -283,11 +318,18 @@
 	</div>
 
 	{#if activeTab === 'import'}
-		<div class="mb-[var(--space-6)] flex gap-[var(--space-2)]">
+		<div
+			bind:this={steps}
+			class="mb-[var(--space-6)] flex min-w-0 gap-[var(--space-2)] overflow-x-auto whitespace-nowrap"
+		>
 			{#each [['upload', t.adif.importStep1], ['preview', t.adif.importStep2], ['result', t.adif.importStep3]] as [step, label], i (step)}
-				<div class="flex items-center gap-[var(--space-2)]">
+				<div
+					data-step={step}
+					aria-current={importStep === step ? 'step' : undefined}
+					class="flex shrink-0 items-center gap-[var(--space-2)]"
+				>
 					<span
-						class="inline-flex h-6 w-6 items-center justify-center font-medium text-[var(--text-aux)]"
+						class="inline-flex items-center justify-center px-2 font-medium text-[var(--text-body)]"
 						style={importStep === step ? 'color: var(--color-text-on-accent)' : ''}
 						class:bg-[var(--color-accent)]={importStep === step}
 						class:bg-[var(--color-surface)]={importStep !== step}
@@ -302,49 +344,69 @@
 					>
 				</div>
 				{#if i < 2}
-					<span class="mx-[var(--space-1)] self-center text-[var(--color-text-muted)]">/</span>
+					<span class="mx-[var(--space-1)] shrink-0 self-center text-[var(--color-text-muted)]"
+						>/</span
+					>
 				{/if}
 			{/each}
 		</div>
 
+		{#if importStep !== 'upload'}
+			<p class="mb-[var(--space-3)] text-[var(--color-text-secondary)]">
+				{t.adif.foundInFile.replace('{count}', String(total))}
+			</p>
+			{#if report.errors.length}
+				<details
+					class="mb-[var(--space-3)] [overflow-wrap:anywhere] text-[var(--color-status-invalid)]"
+				>
+					<summary>{t.adif.parseError} ({report.errors.length})</summary>
+					<ul>
+						{#each report.errors as issue (issue.recordNumber)}
+							<li>#{issue.recordNumber} {issue.message}</li>
+						{/each}
+					</ul>
+				</details>
+			{/if}
+		{/if}
 		{#if importStep === 'upload'}
 			<div class="max-w-lg">
 				<FileUpload accept=".adi,.adif" disabled={parsingFile} onfile={handleFile} />
 			</div>
 		{:else if importStep === 'preview'}
 			<div class="flex flex-col gap-[var(--space-4)]">
-				<p class="text-[var(--color-text-secondary)] text-[var(--text-body)]">
-					{t.adif.foundInFile.replace('{count}', String(parsedQSOs.length))}
-				</p>
+				{#if report.records.length}
+					<DataTable
+						columns={previewColumns}
+						data={report.records
+							.slice(0, 10)
+							.map(({ recordNumber, qso }) => ({ ...qso, recordNumber }))}
+						keyExtractor={(row) => String(row.recordNumber)}
+						emptyMessage=""
+					/>
 
-				<DataTable
-					columns={previewColumns}
-					data={parsedQSOs.slice(0, 10) as unknown as Record<string, unknown>[]}
-					keyExtractor={(row) => String(row.callsign ?? '') + String(row.time_on ?? '')}
-					emptyMessage=""
-				/>
-
-				{#if parsedQSOs.length > 10}
-					<p class="text-[var(--color-text-muted)] text-[var(--text-aux)]">
-						{t.adif.showingFirstOf
-							.replace('{count}', '10')
-							.replace('{total}', String(parsedQSOs.length))}
-					</p>
+					{#if report.records.length > 10}
+						<p class="text-[var(--color-text-muted)] text-[var(--text-aux)]">
+							{t.adif.showingFirstOf
+								.replace('{count}', '10')
+								.replace('{total}', String(report.records.length))}
+						</p>
+					{/if}
 				{/if}
-
 				<div class="flex gap-[var(--space-3)]">
-					<Button variant="primary" onclick={handleImport} disabled={importing}>
-						{importing ? t.common.loading : t.adif.importAll}
-					</Button>
+					{#if report.records.length}
+						<Button variant="primary" onclick={handleImport} disabled={importing}>
+							{importing ? t.common.loading : t.adif.importAll}
+						</Button>
+					{/if}
 					<Button variant="secondary" onclick={importing ? cancelImport : resetImport}>
 						{importing ? t.adif.cancelImport : t.common.cancel}
 					</Button>
 				</div>
-				{#if importing}
+				{#if importing || interrupted}
 					<p class="text-[var(--color-text-secondary)] text-[var(--text-body)]">
 						{t.adif.importProgress
 							.replace('{processed}', String(importProcessed))
-							.replace('{total}', String(parsedQSOs.length))}
+							.replace('{total}', String(report.records.length))}
 					</p>
 				{/if}
 			</div>
@@ -358,7 +420,7 @@
 						.replace('{errors}', String(importErrors))}
 				</p>
 
-				<div class="flex gap-[var(--space-4)]">
+				<div class="flex flex-wrap gap-[var(--space-4)] [overflow-wrap:anywhere]">
 					<div
 						class="card-panel flex flex-col gap-[var(--space-1)] px-[var(--space-4)] py-[var(--space-3)]"
 					>

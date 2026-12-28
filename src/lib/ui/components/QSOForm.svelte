@@ -126,7 +126,10 @@
 	const bandOptions = BANDS.map((b) => ({ value: b, label: b }));
 	const modeOptions = MODES.map((m) => ({ value: m, label: m }));
 	const contOptions = CONTINENTS.map((c) => ({ value: c, label: c }));
-	const qslStatusOptions = ADIF_QSL_STATUS.map((s) => ({ value: s, label: s }));
+	const qslStatusOptions = [
+		{ value: '', label: '—' },
+		...ADIF_QSL_STATUS.map((s) => ({ value: s, label: s }))
+	];
 	const t = $derived(localeStore.translation);
 
 	const qslViaOptions = $derived([
@@ -754,9 +757,6 @@
 			if (requestId !== submitRequestId) return;
 			const appError = toAppError(error, 'save QSO');
 			submitError = appError.kind === 'timeout' ? t.qso.requestTimedOut : t.qso.saveFailed;
-			if (formMode === 'create') {
-				errors = [{ field: '_submit', code: 'REQUIRED' }];
-			}
 		} finally {
 			if (requestId === submitRequestId) {
 				submitting = false;

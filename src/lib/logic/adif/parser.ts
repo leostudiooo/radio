@@ -1,5 +1,5 @@
 import type { QSOInsert } from '$lib/logic/types/qso';
-import { qsoExactDuplicateKey } from '$lib/logic/validation/qso-duplicates';
+import { isValid, parseISO } from 'date-fns';
 import { ADIF_TO_DB_MAP } from './fields';
 
 type MutableQSOInsert = Partial<QSOInsert>;
@@ -56,10 +56,18 @@ function normalizeTime(value: string): string {
 }
 
 function combineDateTime(date: string, time: string): string {
-	return `${date}T${time}Z`;
+	const timestamp = `${date}T${time}Z`;
+	if (
+		!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/.test(timestamp) ||
+		!isValid(parseISO(timestamp))
+	) {
+		throw new Error('Invalid ADIF date/time: ' + timestamp);
+	}
+	return timestamp;
 }
 
 function numericValue(value: string): number | undefined {
+	if (!value.trim()) return undefined;
 	const parsed = Number(value.trim());
 
 	return Number.isFinite(parsed) ? parsed : undefined;
@@ -82,6 +90,7 @@ function assignGenericField(
 		const value = numericValue(rawValue);
 
 		if (value === undefined) {
+			if (dbField === 'freq' || dbField === 'tx_pwr') throw new Error('Invalid ' + dbField);
 			return;
 		}
 
@@ -196,15 +205,10 @@ function assignGenericField(
 	}
 }
 
-function hasRequiredFields(qso: MutableQSOInsert): qso is QSOInsert {
-	return Boolean(qso.callsign && qso.time_on);
-}
-
-function parseRecord(record: string): QSOInsert | undefined {
-	const qso: MutableQSOInsert = { profile_id: '', is_eyeball: false };
+function parseRecord(record: string): QSOInsert {
+	const qso: QSOInsert = { profile_id: '', is_eyeball: false, callsign: '', time_on: '' };
 	let offset = 0;
-	let pendingDate = '';
-	let pendingDateOff = '';
+	const dates = new Map<string, string>();
 
 	while (offset < record.length) {
 		const nextStart = record.indexOf('<', offset);
@@ -224,7 +228,12 @@ function parseRecord(record: string): QSOInsert | undefined {
 		const fieldName = rawName?.trim().toUpperCase();
 		const length = Number(rawLength);
 
-		if (!fieldName || !Number.isInteger(length) || length < 0) {
+		if (
+			!fieldName ||
+			!/^\d+$/.test(rawLength?.trim() ?? '') ||
+			!Number.isSafeInteger(length) ||
+			length < 0
+		) {
 			throw new Error(`Malformed ADIF field descriptor: <${descriptor}>.`);
 		}
 
@@ -238,26 +247,7 @@ function parseRecord(record: string): QSOInsert | undefined {
 		const value = record.slice(valueStart, valueEnd);
 
 		if (SPECIAL_DATE_FIELDS.has(fieldName)) {
-			switch (fieldName) {
-				case 'QSO_DATE':
-					pendingDate = normalizeDate(value);
-					break;
-				case 'TIME_ON':
-					if (pendingDate) {
-						qso.time_on = combineDateTime(pendingDate, normalizeTime(value));
-					}
-					break;
-				case 'QSO_DATE_OFF':
-					pendingDateOff = normalizeDate(value);
-					break;
-				case 'TIME_OFF': {
-					const dateOff = pendingDateOff || pendingDate;
-					if (dateOff) {
-						qso.time_off = combineDateTime(dateOff, normalizeTime(value));
-					}
-					break;
-				}
-			}
+			dates.set(fieldName, value);
 		} else {
 			const mappedField = ADIF_TO_DB_MAP[fieldName] as keyof QSOInsert | undefined;
 
@@ -281,34 +271,40 @@ function parseRecord(record: string): QSOInsert | undefined {
 		if (qso.mode) qso.mode = qso.mode.toUpperCase();
 	}
 
-	return hasRequiredFields(qso) ? qso : undefined;
+	const date = normalizeDate(dates.get('QSO_DATE') ?? '');
+	const time = normalizeTime(dates.get('TIME_ON') ?? '');
+	const missing = [!date && 'QSO_DATE', !time && 'TIME_ON'].filter(Boolean);
+	if (missing.length) throw new Error('Missing ' + missing.join(', '));
+	qso.time_on = combineDateTime(date, time);
+	if (dates.has('TIME_OFF')) {
+		const dateOff = normalizeDate(dates.get('QSO_DATE_OFF') ?? date);
+		qso.time_off = combineDateTime(dateOff, normalizeTime(dates.get('TIME_OFF') ?? ''));
+		if (qso.time_off < qso.time_on) throw new Error('TIME_OFF < TIME_ON');
+	}
+	if (!qso.callsign) throw new Error('Missing CALL');
+	return qso;
 }
 
-export function parseADIF(content: string): QSOInsert[] {
-	const records = bodyAfterHeader(content).split(/<EOR>/i);
-	const qsos: QSOInsert[] = [];
-	const seen = new Set<string>();
-
-	for (const record of records) {
-		if (!record.trim()) {
-			continue;
+export function parseADIFWithReport(content: string) {
+	const records: { recordNumber: number; qso: QSOInsert }[] = [];
+	const errors: { recordNumber: number; message: string }[] = [];
+	const parts = bodyAfterHeader(content).split(/<EOR>/i);
+	for (const [index, record] of parts.entries()) {
+		if (index === parts.length - 1 && !record.trim()) break;
+		const recordNumber = index + 1;
+		try {
+			records.push({ recordNumber, qso: parseRecord(record) });
+		} catch (error) {
+			if (!(error instanceof Error)) throw error;
+			errors.push({ recordNumber, message: error.message });
 		}
-
-		const qso = parseRecord(record);
-
-		if (!qso) {
-			continue;
-		}
-
-		const key = qsoExactDuplicateKey(qso);
-
-		if (seen.has(key)) {
-			continue;
-		}
-
-		seen.add(key);
-		qsos.push(qso);
 	}
+	return { records, errors };
+}
 
-	return qsos;
+// Callers accepting partial files must consume the per-record report.
+export function parseADIF(content: string): QSOInsert[] {
+	const { records, errors } = parseADIFWithReport(content);
+	if (errors.length) throw new Error(`#${errors[0].recordNumber}: ${errors[0].message}`);
+	return records.map(({ qso }) => qso);
 }

@@ -264,7 +264,8 @@ export type BaseTranslation = {
 			freq: { INVALID_FORMAT?: string };
 			rstSent: { INVALID_RST?: string };
 			rstRcvd: { INVALID_RST?: string };
-			gridSquare: { INVALID_FORMAT?: string };
+			mode: { INVALID_MODE: string };
+			gridSquare: { INVALID_GRID?: string };
 			numeric: { INVALID_FORMAT: string };
 			timeOff: { INVALID_FORMAT: string; BEFORE_START: string };
 			timeOn: { REQUIRED?: string; INVALID_FORMAT?: string };

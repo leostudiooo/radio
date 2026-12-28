@@ -12,6 +12,7 @@ import type {
 import {
 	DUPLICATE_LOOKUP_WINDOW_MS,
 	classifyQSODuplicate,
+	resolveQSOBand,
 	qsoExactDuplicateKey,
 	type QSODuplicateCandidate,
 	type QSODuplicateMatch,
@@ -152,6 +153,7 @@ export async function createQSO(
 	externalSignal?: AbortSignal,
 	options: { skipDuplicateCheck?: boolean } = {}
 ): Promise<QSO> {
+	qso = { ...qso, band: resolveQSOBand(qso) };
 	assertValidQSO(qso);
 
 	if (!options.skipDuplicateCheck) {
@@ -396,19 +398,21 @@ export async function bulkCreateQSOs(
 		if (options.signal?.aborted) {
 			throw new AppError('unknown', 'import ADIF', 'ADIF import cancelled');
 		}
-		const qsoForCreate = options.profileId ? { ...qso, profile_id: options.profileId } : qso;
+		const qsoForCreate = {
+			...qso,
+			profile_id: options.profileId ?? qso.profile_id,
+			band: resolveQSOBand(qso)
+		};
 		try {
 			assertValidQSO(qsoForCreate);
 
 			const importKey = qsoExactDuplicateKey(qsoForCreate);
 
 			if (seen.has(importKey)) {
-				skippedDuplicates.push({ qso: qsoForCreate, matches: [] });
+				skippedDuplicates.push({ qso, matches: [] });
 				options.onProgress?.(index + 1, qsos.length);
 				continue;
 			}
-
-			seen.add(importKey);
 
 			const duplicate = classifyQSODuplicate(
 				qsoForCreate,
@@ -416,25 +420,27 @@ export async function bulkCreateQSOs(
 			);
 
 			if (duplicate.status === 'exactDuplicate') {
-				skippedDuplicates.push({ qso: qsoForCreate, matches: duplicate.exactMatches });
+				seen.add(importKey);
+				skippedDuplicates.push({ qso, matches: duplicate.exactMatches });
 				options.onProgress?.(index + 1, qsos.length);
 				continue;
 			}
 
 			if (duplicate.status === 'possibleDuplicate') {
-				possibleDuplicates.push({ qso: qsoForCreate, matches: duplicate.possibleMatches });
+				possibleDuplicates.push({ qso, matches: duplicate.possibleMatches });
 			}
 
 			success.push(
 				await createQSO(supabase, qsoForCreate, options.signal, { skipDuplicateCheck: true })
 			);
+			seen.add(importKey);
 		} catch (error) {
 			const appError = toAppError(error, 'import QSO');
 
 			if (appError.kind === 'conflict') {
-				skippedDuplicates.push({ qso: qsoForCreate, matches: [] });
+				skippedDuplicates.push({ qso, matches: [] });
 			} else {
-				errors.push({ qso: qsoForCreate, error: appError.message, kind: appError.kind });
+				errors.push({ qso, error: appError.message, kind: appError.kind });
 			}
 		}
 		options.onProgress?.(index + 1, qsos.length);

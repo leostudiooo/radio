@@ -1,3 +1,4 @@
+import { parseADIFWithReport } from './parser';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -112,10 +113,42 @@ describe('parseADIF', () => {
 		expect(qsos[0]).toMatchObject({ callsign: 'K1ABC', time_on: '2026-01-01T01:02:03Z' });
 	});
 
-	it('skips records missing required parser fields', () => {
-		const qsos = parseADIF('<EOH><CALL:5>K1ABC <BAND:3>20m <EOR>');
+	it('reports bad records by source number and retains later rows and duplicates', () => {
+		const row = '<TIME_ON:4>2350<CALL:5>K1ABC<QSO_DATE:8>20260101<EOR>';
+		const report = parseADIFWithReport(
+			'<EOH>' +
+				row +
+				'<CALL>K1ABC<EOR><CALL:99>X<EOR><CALL:5>K1ABC<EOR>' +
+				row.replace('20260101', '20260230') +
+				row
+		);
+		expect(report.errors.map((issue) => issue.recordNumber)).toEqual([2, 3, 4, 5]);
+		expect(report.records.map((record) => record.recordNumber)).toEqual([1, 6]);
+		expect(report.records[0].qso).toEqual(report.records[1].qso);
+	});
 
-		expect(qsos).toEqual([]);
+	it('reports invalid frequency and impossible times even when no record can be imported', () => {
+		const prefix = '<CALL:5>K1ABC<QSO_DATE:8>20260101<TIME_ON:4>';
+		const report = parseADIFWithReport(prefix + '2400<EOR>' + prefix + '1230<FREQ:3>NaN<EOR>');
+		expect(report.records).toEqual([]);
+		expect(report.errors.map((issue) => issue.recordNumber)).toEqual([1, 2]);
+	});
+
+	it('assembles dates after reading both times and rejects negative durations', () => {
+		const row = '<TIME_OFF:4>0010<TIME_ON:4>2350<QSO_DATE:8>20260101<CALL:5>K1ABC';
+		expect(parseADIF(row + '<QSO_DATE_OFF:8>20260102<EOR>')[0]).toMatchObject({
+			time_on: '2026-01-01T23:50:00Z',
+			time_off: '2026-01-02T00:10:00Z'
+		});
+		expect(parseADIFWithReport(row + '<EOR>').errors).toHaveLength(1);
+	});
+
+	it('exports UTC across offset day boundaries and refuses corrupt timestamps', () => {
+		const qso = asQSO(parseADIF(fixture('minimal.adi'))[0]);
+		qso.time_on = '2026-01-02T02:00:00+08:00';
+		expect(parseADIF(exportADIF([qso]))[0].time_on).toBe('2026-01-01T18:00:00Z');
+		qso.time_on = 'bad';
+		expect(() => exportADIF([qso])).toThrow();
 	});
 
 	it('detects eyeball QSOs from PROP_MODE=EYE', () => {
@@ -130,11 +163,11 @@ describe('parseADIF', () => {
 		expect(qsos[1]).toMatchObject({ callsign: 'K4EYE', is_eyeball: true });
 	});
 
-	it('deduplicates records by callsign time_on and band', () => {
+	it('preserves exact duplicates for bulk classification', () => {
 		const content =
 			'<EOH><CALL:5>K1ABC <QSO_DATE:8>20260101 <TIME_ON:6>010203 <BAND:3>20m <EOR><CALL:5>K1ABC <QSO_DATE:8>20260101 <TIME_ON:6>010203 <BAND:3>20m <COMMENT:9>duplicate <EOR>';
 
-		expect(parseADIF(content)).toHaveLength(1);
+		expect(parseADIF(content).map((row) => row.comment)).toEqual([undefined, 'duplicate']);
 	});
 
 	it('keeps records with same callsign and time on different bands', () => {

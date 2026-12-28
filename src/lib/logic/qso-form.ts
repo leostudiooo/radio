@@ -1,4 +1,5 @@
 import { format, isValid, parseISO } from 'date-fns';
+import { resolveQSOBand } from './validation';
 import type { QSOInsert, QSOUpdate } from './types/qso';
 
 export function splitTimestamp(value: string, local: boolean) {
@@ -111,6 +112,7 @@ export function buildQSO(profileId: string, form: QSOFormFields): QSOInsert {
 // Only compare keys actually rendered into the form snapshot. Omitted keys are untouched.
 export function buildQSOUpdate(original: QSOInsert, snapshot: QSOInsert): QSOUpdate {
 	const changes: QSOUpdate = {};
+	if ('band' in snapshot) snapshot = { ...snapshot, band: resolveQSOBand(snapshot) };
 	for (const key of Object.keys(snapshot) as (keyof QSOInsert)[]) {
 		if (key === 'profile_id') continue;
 		const value = snapshot[key] ?? null;

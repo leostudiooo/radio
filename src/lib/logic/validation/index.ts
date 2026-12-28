@@ -1,3 +1,4 @@
+import { bandFromFrequency } from '../utils/qso-autofill';
 import type { QSOInsert, ValidationResult } from '$lib/logic/types/qso';
 import { BANDS, MODES } from '$lib/logic/types/qso';
 import { isValid as dfnsIsValid, parseISO } from 'date-fns';
@@ -24,8 +25,12 @@ function normalize(value: string): string {
 	return value.trim().toUpperCase();
 }
 
-function hasValue(value: string | number | undefined): boolean {
-	return value != null && value !== '';
+// Non-Eyeball rows require a band in Postgres, including frequency-only imports.
+export function resolveQSOBand(qso: Pick<QSOInsert, 'band' | 'freq' | 'is_eyeball'>) {
+	return (
+		qso.band?.trim() ||
+		(!qso.is_eyeball && qso.freq != null ? bandFromFrequency(qso.freq) : undefined)
+	);
 }
 
 function isValidISOTimestamp(value: string): boolean {
@@ -147,7 +152,7 @@ export function validateQSO(qso: QSOInsert): ValidationResult {
 		}
 	}
 
-	if (!qso.is_eyeball && !hasValue(qso.band) && !hasValue(qso.freq)) {
+	if (!qso.is_eyeball && !resolveQSOBand(qso)) {
 		errors.push({ field: 'band', code: 'REQUIRED' });
 	}
 
