@@ -25,4 +25,8 @@ export interface Equipment {
 
 export type EquipmentInsert = Omit<Equipment, 'id' | 'created_at'>;
 
-export type EquipmentUpdate = Partial<EquipmentInsert>;
+export type EquipmentUpdate = {
+	[K in keyof Omit<EquipmentInsert, 'profile_id'>]?:
+		| EquipmentInsert[K]
+		| (undefined extends EquipmentInsert[K] ? null : never);
+};

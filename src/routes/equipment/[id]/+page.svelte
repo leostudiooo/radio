@@ -52,43 +52,56 @@
 		isActive = data.is_active ?? true;
 	}
 
-	async function loadEquipment() {
+	async function loadEquipment(signal?: AbortSignal) {
 		loading = true;
 		notFound = false;
 		loadError = false;
 		try {
-			const result = await getEquipmentById(supabase, id);
+			const result = await getEquipmentById(supabase, id, signal);
+			if (signal?.aborted) return;
 			if (result) {
 				populateForm(result);
 			} else {
 				notFound = true;
 			}
 		} catch {
-			loadError = true;
+			if (!signal?.aborted) loadError = true;
 		} finally {
-			loading = false;
+			if (!signal?.aborted) loading = false;
 		}
 	}
 
 	$effect(() => {
-		if (id) loadEquipment();
+		const controller = new AbortController();
+		if (id) void loadEquipment(controller.signal);
+		return () => controller.abort();
 	});
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (submitting) return;
+		if (!name.trim() || !type) {
+			toastStore.error(t.equipment.saveFailed);
+			return;
+		}
 
 		submitting = true;
 		try {
-			await runAuthenticated(supabase, 'update equipment', () =>
-				updateEquipment(supabase, id, {
-					name: name.trim(),
-					type: type as (typeof EQUIPMENT_TYPES)[number],
-					manufacturer: manufacturer.trim() || undefined,
-					model: model.trim() || undefined,
-					serial_number: serialNumber.trim() || undefined,
-					description: description.trim() || undefined,
-					is_active: isActive
-				})
+			await runAuthenticated(supabase, 'update equipment', (signal) =>
+				updateEquipment(
+					supabase,
+					id,
+					{
+						name: name.trim(),
+						type: type as (typeof EQUIPMENT_TYPES)[number],
+						manufacturer: manufacturer.trim() || null,
+						model: model.trim() || null,
+						serial_number: serialNumber.trim() || null,
+						description: description.trim() || null,
+						is_active: isActive
+					},
+					signal
+				)
 			);
 			toastStore.success(t.equipment.equipmentSaved);
 			void goto(resolve('/equipment'));
@@ -101,7 +114,9 @@
 
 	async function handleDelete() {
 		try {
-			await runAuthenticated(supabase, 'delete equipment', () => deleteEquipment(supabase, id));
+			await runAuthenticated(supabase, 'delete equipment', (signal) =>
+				deleteEquipment(supabase, id, signal)
+			);
 			toastStore.success(t.common.success);
 			void goto(resolve('/equipment'));
 		} catch (error) {
@@ -125,7 +140,7 @@
 	{:else if loadError}
 		<EmptyState message={t.common.error}>
 			{#snippet cta()}
-				<Button variant="secondary" onclick={loadEquipment}>{t.common.retry}</Button>
+				<Button variant="secondary" onclick={() => loadEquipment()}>{t.common.retry}</Button>
 			{/snippet}
 		</EmptyState>
 	{:else}

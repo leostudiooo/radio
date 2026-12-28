@@ -34,20 +34,34 @@
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (submitting) return;
+		const profileId = authStore.user?.id;
+		if (!profileId) {
+			toastStore.error(t.common.error);
+			return;
+		}
+		if (!name.trim() || !type) {
+			toastStore.error(t.equipment.saveFailed);
+			return;
+		}
 
 		submitting = true;
 		try {
-			await runAuthenticated(supabase, 'create equipment', () =>
-				createEquipment(supabase, {
-					profile_id: authStore.user?.id ?? '',
-					name: name.trim(),
-					type: type as (typeof EQUIPMENT_TYPES)[number],
-					manufacturer: manufacturer.trim() || undefined,
-					model: model.trim() || undefined,
-					serial_number: serialNumber.trim() || undefined,
-					description: description.trim() || undefined,
-					is_active: isActive
-				})
+			await runAuthenticated(supabase, 'create equipment', (signal) =>
+				createEquipment(
+					supabase,
+					{
+						profile_id: profileId,
+						name: name.trim(),
+						type: type as (typeof EQUIPMENT_TYPES)[number],
+						manufacturer: manufacturer.trim() || undefined,
+						model: model.trim() || undefined,
+						serial_number: serialNumber.trim() || undefined,
+						description: description.trim() || undefined,
+						is_active: isActive
+					},
+					signal
+				)
 			);
 			toastStore.success(t.equipment.equipmentSaved);
 			void goto(resolve('/equipment'));

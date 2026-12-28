@@ -28,13 +28,10 @@ type EquipmentCollectionQuery = {
 	) => PromiseLike<TResult1 | TResult2>;
 };
 
-function equipmentFromResult(data: Equipment | null): Equipment | null {
-	return data;
-}
-
 export async function createEquipment(
 	supabase: SupabaseClient,
-	item: EquipmentInsert
+	item: EquipmentInsert,
+	externalSignal?: AbortSignal
 ): Promise<Equipment> {
 	const { data, error } = await withDeadline(
 		'create equipment',
@@ -45,7 +42,8 @@ export async function createEquipment(
 				.insert(item)
 				.select(EQUIPMENT_SELECT_COLUMNS)
 				.abortSignal(signal)
-				.single()
+				.single(),
+		externalSignal
 	);
 
 	if (error) {
@@ -87,7 +85,8 @@ export async function getEquipment(
 
 export async function getEquipmentById(
 	supabase: SupabaseClient,
-	id: string
+	id: string,
+	externalSignal?: AbortSignal
 ): Promise<Equipment | null> {
 	const { data, error } = await withDeadline(
 		'load equipment',
@@ -98,20 +97,22 @@ export async function getEquipmentById(
 				.select(EQUIPMENT_SELECT_COLUMNS)
 				.eq('id', id)
 				.abortSignal(signal)
-				.maybeSingle()
+				.maybeSingle(),
+		externalSignal
 	);
 
 	if (error) {
 		throw toAppError(error, 'load equipment');
 	}
 
-	return equipmentFromResult(data as Equipment | null);
+	return data as Equipment | null;
 }
 
 export async function updateEquipment(
 	supabase: SupabaseClient,
 	id: string,
-	updates: EquipmentUpdate
+	updates: EquipmentUpdate,
+	externalSignal?: AbortSignal
 ): Promise<Equipment> {
 	const { data, error } = await withDeadline(
 		'update equipment',
@@ -123,7 +124,8 @@ export async function updateEquipment(
 				.eq('id', id)
 				.select(EQUIPMENT_SELECT_COLUMNS)
 				.abortSignal(signal)
-				.maybeSingle()
+				.maybeSingle(),
+		externalSignal
 	);
 
 	if (error) {
@@ -134,7 +136,11 @@ export async function updateEquipment(
 	return data as Equipment;
 }
 
-export async function deleteEquipment(supabase: SupabaseClient, id: string): Promise<string> {
+export async function deleteEquipment(
+	supabase: SupabaseClient,
+	id: string,
+	externalSignal?: AbortSignal
+): Promise<string> {
 	const { data, error } = await withDeadline(
 		'delete equipment',
 		DATABASE_WRITE_DEADLINE_MS,
@@ -145,7 +151,8 @@ export async function deleteEquipment(supabase: SupabaseClient, id: string): Pro
 				.eq('id', id)
 				.select('id')
 				.abortSignal(signal)
-				.maybeSingle()
+				.maybeSingle(),
+		externalSignal
 	);
 
 	if (error) {
@@ -153,17 +160,4 @@ export async function deleteEquipment(supabase: SupabaseClient, id: string): Pro
 	}
 	if (!data) throw notFoundError('delete equipment');
 	return String(data.id);
-}
-
-export async function toggleEquipmentActive(
-	supabase: SupabaseClient,
-	id: string
-): Promise<Equipment> {
-	const current = await getEquipmentById(supabase, id);
-
-	if (!current) {
-		throw notFoundError('toggle equipment');
-	}
-
-	return updateEquipment(supabase, id, { is_active: !current.is_active });
 }

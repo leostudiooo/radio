@@ -5,7 +5,6 @@ import {
 	deleteEquipment,
 	getEquipment,
 	getEquipmentById,
-	toggleEquipmentActive,
 	updateEquipment
 } from './equipment';
 import type { Equipment } from '$lib/logic/types/equipment';
@@ -133,15 +132,15 @@ describe('equipment logic helpers', () => {
 		expect(query.eq).toHaveBeenNthCalledWith(2, 'profile_id', 'profile-1');
 	});
 
-	it('toggles active state', async () => {
-		const current = createEquipmentRow({ is_active: true });
-		const toggled = createEquipmentRow({ is_active: false });
-		const getQuery = createSelectQuery({ data: current, error: null });
-		const updateQuery = createSelectQuery({ data: toggled, error: null });
-		const from = vi.fn().mockReturnValueOnce(getQuery).mockReturnValueOnce(updateQuery);
+	it('passes explicit clears and aborts before a cancelled write', async () => {
+		const query = createSelectQuery({ data: createEquipmentRow(), error: null });
+		const from = vi.fn(() => query);
 		const supabase = createSupabase({ from } as unknown as SupabaseClient);
-
-		await expect(toggleEquipmentActive(supabase, 'eq-1')).resolves.toEqual(toggled);
-		expect(updateQuery.update).toHaveBeenCalledWith({ is_active: false });
+		await expect(
+			updateEquipment(supabase, 'eq-1', { model: null }, AbortSignal.abort())
+		).rejects.toThrow();
+		expect(from).not.toHaveBeenCalled();
+		await updateEquipment(supabase, 'eq-1', { model: null, is_active: false });
+		expect(query.update).toHaveBeenCalledWith({ model: null, is_active: false });
 	});
 });

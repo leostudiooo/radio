@@ -5,7 +5,7 @@
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { authStore } from '$lib/ui/stores/auth.svelte';
 	import { toastStore } from '$lib/ui/stores/toast.svelte';
-	import { getEquipment, deleteEquipment, toggleEquipmentActive } from '$lib/logic/data/equipment';
+	import { getEquipment, deleteEquipment, updateEquipment } from '$lib/logic/data/equipment';
 	import { runAuthenticated } from '$lib/logic/auth';
 	import type { Equipment } from '$lib/logic/types/equipment';
 	import type { Column } from '$lib/ui/components/DataTable';
@@ -55,12 +55,13 @@
 	});
 
 	async function handleDelete() {
-		if (!deleteTarget?.id) return;
+		const targetId = deleteTarget?.id;
+		if (!targetId) return;
 		try {
-			await runAuthenticated(supabase, 'delete equipment', () =>
-				deleteEquipment(supabase, deleteTarget!.id)
+			await runAuthenticated(supabase, 'delete equipment', (signal) =>
+				deleteEquipment(supabase, targetId, signal)
 			);
-			data = data.filter((d) => d.id !== deleteTarget!.id);
+			data = data.filter((d) => d.id !== targetId);
 			toastStore.success(t.common.success);
 		} catch (error) {
 			toastStore.error(t.equipment.saveFailed);
@@ -70,15 +71,19 @@
 		}
 	}
 
+	let toggling = $state<string[]>([]);
 	async function handleToggleActive(item: Equipment) {
-		if (!item.id) return;
+		if (!item.id || toggling.includes(item.id)) return;
+		toggling.push(item.id);
 		try {
-			const updated = await runAuthenticated(supabase, 'toggle equipment', () =>
-				toggleEquipmentActive(supabase, item.id)
+			const updated = await runAuthenticated(supabase, 'toggle equipment', (signal) =>
+				updateEquipment(supabase, item.id, { is_active: !item.is_active }, signal)
 			);
 			data = data.map((d) => (d.id === updated.id ? updated : d));
 		} catch {
 			toastStore.error(t.equipment.saveFailed);
+		} finally {
+			toggling = toggling.filter((id) => id !== item.id);
 		}
 	}
 </script>
@@ -130,6 +135,7 @@
 				<button
 					type="button"
 					class="cursor-pointer font-mono focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:outline-none"
+					disabled={toggling.includes(String(row.id))}
 					onclick={() => handleToggleActive(row as unknown as Equipment)}
 					aria-label={row.is_active ? t.equipment.deactivate : t.equipment.activate}
 				>
