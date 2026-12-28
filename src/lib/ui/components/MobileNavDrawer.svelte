@@ -19,6 +19,7 @@
 
 	interface Props {
 		open: boolean;
+		headerHeight: number;
 		onclose: () => void;
 		publicNavItems: NavItem[];
 		adminNavItems: NavItem[];
@@ -26,7 +27,15 @@
 		handleNavClick: (path: string) => void;
 	}
 
-	let { open, onclose, publicNavItems, adminNavItems, isActive, handleNavClick }: Props = $props();
+	let {
+		open,
+		headerHeight,
+		onclose,
+		publicNavItems,
+		adminNavItems,
+		isActive,
+		handleNavClick
+	}: Props = $props();
 	let drawerRef = $state<HTMLElement>();
 
 	function switchLocale(value: string) {
@@ -81,13 +90,15 @@
 {#if open}
 	<button
 		type="button"
-		class="fixed inset-0 z-40 bg-[var(--color-backdrop)] lg:hidden"
+		style:top={headerHeight + 'px'}
+		class="fixed inset-x-0 bottom-0 z-40 bg-[var(--color-backdrop)] lg:hidden"
 		aria-label={localeStore.translation.common.closeNav}
 		onclick={onBackdropClick}
 	></button>
 	<aside
 		bind:this={drawerRef}
-		class="fixed top-14 bottom-0 left-0 z-50 flex w-[240px] flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] lg:hidden"
+		style:top={headerHeight + 'px'}
+		class="fixed bottom-0 left-0 z-50 flex w-[240px] flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] lg:hidden"
 	>
 		<div class="flex-1 py-[var(--space-4)]">
 			{#each publicNavItems as item (item.path)}

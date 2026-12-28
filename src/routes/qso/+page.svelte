@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { listRequest } from '$lib/ui/utils/listRequest';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { supabase } from '$lib/supabase';
@@ -53,7 +55,14 @@
 	let currentPage = $state(1);
 	let loading = $state(true);
 	let initialLoaded = $state(false);
-	let loadError = $state(false);
+	let loadError = $state('');
+	let revision = $state(0);
+	const lifetime = new AbortController();
+	onDestroy(() => lifetime.abort());
+
+	function refresh() {
+		revision++;
+	}
 
 	let sortField = $state<keyof QSO>('time_on');
 	let sortDir = $state<'asc' | 'desc'>('desc');
@@ -100,41 +109,43 @@
 		{ key: 'country', header: t.qso.country, sortable: true }
 	]);
 
-	async function loadData() {
-		loading = true;
-		loadError = false;
-		try {
-			const result = await getQSOs(
-				supabase,
-				buildQSOFilter({
-					callsign: filterCallsign,
-					band: filterBand,
-					mode: filterMode,
-					dateFrom: filterDateFrom,
-					dateTo: filterDateTo
-				}),
-				{ field: sortField, direction: sortDir },
-				currentPage,
-				PAGE_SIZE
-			);
-			data = result.data;
-			total = result.total;
-			totalPages = result.totalPages;
-		} catch {
-			loadError = true;
-		} finally {
-			loading = false;
-			initialLoaded = true;
-		}
-	}
-
 	$effect(() => {
-		loadData();
+		void revision;
+		const filter = buildQSOFilter({
+			callsign: filterCallsign,
+			band: filterBand,
+			mode: filterMode,
+			dateFrom: filterDateFrom,
+			dateTo: filterDateTo
+		});
+		const sort = { field: sortField, direction: sortDir };
+		const page = currentPage;
+		loading = true;
+		loadError = '';
+		return listRequest(
+			'list QSOs',
+			(signal) => getQSOs(supabase, filter, sort, page, PAGE_SIZE, signal),
+			(result) => {
+				if (page > Math.max(1, result.totalPages)) {
+					currentPage = Math.max(1, result.totalPages);
+					return;
+				}
+				data = result.data;
+				total = result.total;
+				totalPages = result.totalPages;
+				loading = false;
+				initialLoaded = true;
+			},
+			(error) => {
+				loadError = error.message || t.common.error;
+				loading = false;
+				initialLoaded = true;
+			}
+		);
 	});
 
 	function applyFilters() {
 		currentPage = 1;
-		loadData();
 	}
 
 	function clearFilters() {
@@ -144,18 +155,16 @@
 		filterDateFrom = '';
 		filterDateTo = '';
 		currentPage = 1;
-		loadData();
 	}
 
 	function handlePage(page: number) {
 		currentPage = page;
-		loadData();
 	}
 
 	function handleSort(key: string, dir: 'asc' | 'desc') {
 		sortField = key as keyof QSO;
 		sortDir = dir;
-		loadData();
+		currentPage = 1;
 	}
 
 	function confirmDelete(id: string) {
@@ -164,16 +173,24 @@
 	}
 
 	async function handleDeleteConfirm() {
-		if (!deleteTarget) return;
+		const id = deleteTarget;
+		if (!id) return;
 		try {
-			await runAuthenticated(supabase, 'delete QSO', () => deleteQSO(supabase, deleteTarget!));
+			await runAuthenticated(
+				supabase,
+				'delete QSO',
+				(signal) => deleteQSO(supabase, id, signal),
+				undefined,
+				lifetime.signal
+			);
+			if (lifetime.signal.aborted) return;
 			toastStore.success(t.common.success);
+			if (deleteTarget === id) deleteTarget = null;
+			refresh();
 		} catch (error) {
-			toastStore.error(t.common.error);
+			if (lifetime.signal.aborted) return;
+			toastStore.error(error instanceof Error ? error.message : t.common.error);
 			throw error;
-		} finally {
-			deleteTarget = null;
-			loadData();
 		}
 	}
 </script>
@@ -196,13 +213,13 @@
 	<div class="flex justify-center py-[var(--space-12)]">
 		<LoadingSpinner size="lg" />
 	</div>
-{:else if loadError && data.length === 0}
-	<EmptyState message={t.common.error}>
+{:else if loadError}
+	<EmptyState message={loadError}>
 		{#snippet cta()}
-			<Button variant="secondary" onclick={loadData}>{t.common.retry}</Button>
+			<Button variant="secondary" onclick={refresh}>{t.common.retry}</Button>
 		{/snippet}
 	</EmptyState>
-{:else if total === 0 && !filterCallsign && !filterBand && !filterMode && !filterDateFrom && !filterDateTo}
+{:else if !loading && total === 0 && !filterCallsign && !filterBand && !filterMode && !filterDateFrom && !filterDateTo}
 	<EmptyState icon="📻" message={t.qso.noQSOsYet}>
 		{#snippet cta()}
 			{#if authStore.isAdmin}
@@ -215,15 +232,17 @@
 {:else}
 	<div class="flex flex-col gap-[var(--space-4)]">
 		<FilterBar onclear={clearFilters}>
-			<FormInput
-				label={t.qso.callsign}
-				value={filterCallsign}
-				placeholder={t.common.search}
-				oninput={(v) => {
-					filterCallsign = v;
-					applyFilters();
-				}}
-			/>
+			<div class="w-[14em]">
+				<FormInput
+					label={t.qso.callsign}
+					value={filterCallsign}
+					placeholder={t.common.search}
+					oninput={(v) => {
+						filterCallsign = v;
+						applyFilters();
+					}}
+				/>
+			</div>
 			<FormSelect
 				label={t.qso.band}
 				value={filterBand}
@@ -301,13 +320,13 @@
 			{/snippet}
 		</DataTable>
 
-		{#if data.length > 0}
+		{#if !loading && data.length > 0}
 			<div class="font-mono text-[var(--color-text-muted)] text-[var(--text-aux)]">
 				{t.qso.totalCount.replace('{total}', String(total))}
 			</div>
 		{/if}
 
-		{#if totalPages > 1}
+		{#if !loading && totalPages > 1}
 			<Pagination {currentPage} {totalPages} onpage={handlePage} />
 		{/if}
 	</div>

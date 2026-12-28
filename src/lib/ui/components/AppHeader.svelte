@@ -17,6 +17,7 @@
 
 	type ResolvablePath = Pathname;
 
+	let headerHeight = $state(0);
 	let drawerOpen = $state(false);
 
 	const publicNavItems = [
@@ -56,12 +57,14 @@
 </script>
 
 <header
+	bind:offsetHeight={headerHeight}
 	class="sticky top-0 z-30 flex h-14 shrink-0 items-center border-b border-[var(--color-border)] bg-[var(--color-base)] px-[var(--space-4)]"
 >
 	<button
 		type="button"
 		class="mr-[var(--space-3)] text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text-primary)] lg:hidden"
 		aria-label={localeStore.translation.common.toggleNav}
+		aria-expanded={drawerOpen}
 		onclick={toggleDrawer}
 	>
 		{#if drawerOpen}
@@ -146,6 +149,7 @@
 
 <MobileNavDrawer
 	open={drawerOpen}
+	{headerHeight}
 	onclose={closeDrawer}
 	{publicNavItems}
 	{adminNavItems}

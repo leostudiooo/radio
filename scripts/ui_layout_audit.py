@@ -288,7 +288,7 @@ def mock_supabase(route: Route) -> None:
         return
     if path.endswith("/rest/v1/qsl_cards"):
         data = QSL_CARDS[0] if wants_object(route) else QSL_CARDS
-        json_response(route, data)
+        json_response(route, data, count=len(QSL_CARDS))
         return
     if path.endswith("/rest/v1/rpc/get_admin_qso_verification_code"):
         json_response(route, "0123ABCD")

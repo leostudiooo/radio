@@ -1,13 +1,15 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
+	import { listRequest } from '$lib/ui/utils/listRequest';
 	import { resolve } from '$app/paths';
 	import { supabase } from '$lib/supabase';
 	import { authStore } from '$lib/ui/stores/auth.svelte';
 	import { localeStore } from '$lib/ui/stores/locale.svelte';
 	import { toastStore } from '$lib/ui/stores/toast.svelte';
 	import { QSL_METHODS, QSL_STATUSES } from '$lib/logic/types/qsl';
-	import { getQSLCards, updateQSLCard, getQSLStats } from '$lib/logic/data/qsl';
+	import { getQSLCards, updateQSLCard, buildQSLStats } from '$lib/logic/data/qsl';
 	import { runAuthenticated } from '$lib/logic/auth';
-	import type { QSLCard, QSLMethod, QSLStatus, QSLStats } from '$lib/logic/types/qsl';
+	import type { QSLCard, QSLMethod, QSLStatus } from '$lib/logic/types/qsl';
 	import { nextQSLReceivedUpdate, nextQSLSentUpdate } from '$lib/logic/utils';
 	import { formatDate } from '$lib/ui/utils/format';
 
@@ -49,77 +51,75 @@
 
 	let filterMethod = $state('');
 	let filterStatus = $state('');
-	let data = $state<QSLCard[]>([]);
-	let stats = $state<QSLStats | null>(null);
+	let cards = $state.raw<QSLCard[]>([]);
+	const stats = $derived(buildQSLStats(cards));
+	const data = $derived(
+		cards.filter(
+			(card) =>
+				(!filterMethod || card.method === filterMethod) &&
+				(!filterStatus ||
+					card.sent_status === filterStatus ||
+					card.received_status === filterStatus)
+		)
+	);
 	let initialLoaded = $state(false);
-	let loadError = $state(false);
+	let loadError = $state('');
+	let revision = $state(0);
+	const lifetime = new AbortController();
+	onDestroy(() => lifetime.abort());
+
+	function refresh() {
+		revision++;
+	}
 	let updatingId = $state<string | null>(null);
 
-	async function loadData() {
-		loadError = false;
-		try {
-			const filter: { method?: QSLMethod; status?: QSLStatus } = {};
-			if (filterMethod) filter.method = filterMethod as QSLMethod;
-			if (filterStatus) filter.status = filterStatus as QSLStatus;
-			const [cards, s] = await Promise.all([getQSLCards(supabase, filter), getQSLStats(supabase)]);
-			data = cards;
-			stats = s;
-		} catch {
-			loadError = true;
-		} finally {
-			initialLoaded = true;
-		}
-	}
-
+	let loading = $state(true);
 	$effect(() => {
-		loadData();
+		void revision;
+		loading = true;
+		loadError = '';
+		return listRequest(
+			'list QSL cards',
+			(signal) => getQSLCards(supabase, undefined, signal),
+			(result) => {
+				cards = result;
+				loading = false;
+				initialLoaded = true;
+			},
+			(error) => {
+				loadError = error.message || t.common.error;
+				loading = false;
+				initialLoaded = true;
+			}
+		);
 	});
-
-	function applyFilters() {
-		loadData();
-	}
 
 	function clearFilters() {
 		filterMethod = '';
 		filterStatus = '';
-		loadData();
 	}
 
-	async function cycleSentStatus(card: QSLCard) {
+	async function cycleStatus(card: QSLCard, direction: 'sent' | 'received') {
+		if (updatingId || loading) return;
+		const next = direction === 'sent' ? nextQSLSentUpdate : nextQSLReceivedUpdate;
+		const update = next(card, new Date().toISOString().slice(0, 10));
 		updatingId = card.id;
 		try {
-			await runAuthenticated(supabase, 'update QSL card', () =>
-				updateQSLCard(
-					supabase,
-					card.id,
-					nextQSLSentUpdate(card, new Date().toISOString().slice(0, 10))
-				)
+			await runAuthenticated(
+				supabase,
+				'update QSL card',
+				(signal) => updateQSLCard(supabase, card.id, update, signal),
+				undefined,
+				lifetime.signal
 			);
+			if (lifetime.signal.aborted) return;
 			toastStore.success(t.qsl.statusUpdated);
-			await loadData();
-		} catch {
-			toastStore.error(t.qsl.updateFailed);
+			refresh();
+		} catch (error) {
+			if (!lifetime.signal.aborted)
+				toastStore.error(error instanceof Error ? error.message : t.qsl.updateFailed);
 		} finally {
-			updatingId = null;
-		}
-	}
-
-	async function cycleReceivedStatus(card: QSLCard) {
-		updatingId = card.id;
-		try {
-			await runAuthenticated(supabase, 'update QSL card', () =>
-				updateQSLCard(
-					supabase,
-					card.id,
-					nextQSLReceivedUpdate(card, new Date().toISOString().slice(0, 10))
-				)
-			);
-			toastStore.success(t.qsl.statusUpdated);
-			await loadData();
-		} catch {
-			toastStore.error(t.qsl.updateFailed);
-		} finally {
-			updatingId = null;
+			if (!lifetime.signal.aborted) updatingId = null;
 		}
 	}
 
@@ -161,21 +161,20 @@
 	<div class="flex justify-center py-[var(--space-12)]">
 		<LoadingSpinner size="lg" />
 	</div>
-{:else if loadError && data.length === 0}
-	<EmptyState message={t.common.error}>
+{:else if loadError}
+	<EmptyState message={loadError}>
 		{#snippet cta()}
-			<Button variant="secondary" onclick={loadData}>{t.common.retry}</Button>
+			<Button variant="secondary" onclick={refresh}>{t.common.retry}</Button>
 		{/snippet}
 	</EmptyState>
 {:else}
 	<div class="flex flex-col gap-[var(--space-6)]">
 		<div class="grid grid-cols-2 gap-[var(--space-3)] lg:grid-cols-4">
-			<StatCard label={t.qsl.totalCards} value={stats?.total ?? 0} />
-			<StatCard label={t.qsl.paper} value={stats?.byMethod.paper ?? 0} />
-			<StatCard label={t.qsl.lotw} value={stats?.byMethod.lotw ?? 0} />
-			<StatCard label={t.qsl.eqsl} value={stats?.byMethod.eqsl ?? 0} />
+			<StatCard label={t.qsl.totalCards} value={stats.total ?? 0} />
+			<StatCard label={t.qsl.paper} value={stats.byMethod.paper ?? 0} />
+			<StatCard label={t.qsl.lotw} value={stats.byMethod.lotw ?? 0} />
+			<StatCard label={t.qsl.eqsl} value={stats.byMethod.eqsl ?? 0} />
 		</div>
-
 		<FilterBar onclear={clearFilters}>
 			<FormSelect
 				label={t.qsl.method}
@@ -183,7 +182,6 @@
 				options={methodOptions}
 				onchange={(v) => {
 					filterMethod = v;
-					applyFilters();
 				}}
 			/>
 			<FormSelect
@@ -192,12 +190,11 @@
 				options={statusOptions}
 				onchange={(v) => {
 					filterStatus = v;
-					applyFilters();
 				}}
 			/>
 		</FilterBar>
 
-		{#if data.length === 0}
+		{#if loading}<LoadingSpinner size="lg" />{:else if data.length === 0}
 			<EmptyState icon="✉️" message={t.qsl.noQSLCards} />
 		{:else}
 			<div class="hidden overflow-x-auto lg:block">
@@ -264,7 +261,8 @@
 									{#if authStore.isAdmin}
 										<button
 											type="button"
-											onclick={() => cycleSentStatus(card)}
+											disabled={updatingId !== null}
+											onclick={() => cycleStatus(card, 'sent')}
 											class="cursor-pointer"
 											title={t.qsl.cycleSentStatus}
 										>
@@ -291,7 +289,8 @@
 									{#if authStore.isAdmin}
 										<button
 											type="button"
-											onclick={() => cycleReceivedStatus(card)}
+											disabled={updatingId !== null}
+											onclick={() => cycleStatus(card, 'received')}
 											class="cursor-pointer"
 											title={t.qsl.cycleReceivedStatus}
 										>
@@ -364,7 +363,7 @@
 								>{methodLabel[card.method]}</span
 							>
 						</div>
-						<div class="flex items-center justify-between gap-[var(--space-2)]">
+						<div class="flex items-start justify-between gap-[var(--space-2)]">
 							<span
 								class="font-medium tracking-[0.05em] text-[var(--color-text-muted)] text-[var(--text-body)] uppercase"
 								>{t.qsl.sentStatus}</span
@@ -373,7 +372,8 @@
 								{#if authStore.isAdmin}
 									<button
 										type="button"
-										onclick={() => cycleSentStatus(card)}
+										disabled={updatingId !== null}
+										onclick={() => cycleStatus(card, 'sent')}
 										class="cursor-pointer"
 										title={t.qsl.cycleSentStatus}
 									>
@@ -397,7 +397,7 @@
 								{/if}
 							</div>
 						</div>
-						<div class="flex items-center justify-between gap-[var(--space-2)]">
+						<div class="flex items-start justify-between gap-[var(--space-2)]">
 							<span
 								class="font-medium tracking-[0.05em] text-[var(--color-text-muted)] text-[var(--text-body)] uppercase"
 								>{t.qsl.receivedStatus}</span
@@ -406,7 +406,8 @@
 								{#if authStore.isAdmin}
 									<button
 										type="button"
-										onclick={() => cycleReceivedStatus(card)}
+										disabled={updatingId !== null}
+										onclick={() => cycleStatus(card, 'received')}
 										class="cursor-pointer"
 										title={t.qsl.cycleReceivedStatus}
 									>
@@ -455,8 +456,8 @@
 									>{t.qsl.notes}</span
 								>
 								<span
-									class="max-w-[200px] truncate text-right font-mono text-[var(--color-text-secondary)] text-[var(--text-body)]"
-									>{truncate(card.notes)}</span
+									class="min-w-0 text-right font-mono [overflow-wrap:anywhere] whitespace-pre-wrap text-[var(--color-text-secondary)] text-[var(--text-body)]"
+									>{card.notes}</span
 								>
 							</div>
 						{/if}

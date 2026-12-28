@@ -10,7 +10,9 @@
 	let { children, onclear }: Props = $props();
 </script>
 
-<div class="flex items-center gap-[var(--space-2)] overflow-x-auto pb-[var(--space-2)]">
+<div
+	class="flex max-w-full min-w-0 items-center gap-[var(--space-2)] overflow-x-auto pb-[var(--space-2)] [&>*]:shrink-0 [&>div]:min-w-max"
+>
 	{@render children()}
 	{#if onclear}
 		<button

@@ -26,7 +26,7 @@
 	}
 </script>
 
-<div class="flex flex-col gap-[var(--space-1)]">
+<div class="flex min-w-0 flex-col gap-[var(--space-1)]">
 	<label
 		for={timeId}
 		class="font-medium tracking-[0.05em] text-[var(--color-text-muted)] text-[var(--text-body)] uppercase"
@@ -40,7 +40,7 @@
 		{disabled}
 		{value}
 		onchange={handleChange}
-		class="input-field"
+		class="input-field max-w-full min-w-0"
 	/>
 	{#if error}
 		<span class="text-[var(--color-status-invalid)] text-[var(--text-body)]">{error}</span>
