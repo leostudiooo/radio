@@ -47,9 +47,10 @@ export type QSOInsert = Omit<
 	QSO,
 	'id' | 'verification_code' | 'verified_at' | 'created_at' | 'updated_at'
 >;
-type RadioField = 'band' | 'freq' | 'mode' | 'rst_sent' | 'rst_rcvd';
-export type QSOUpdate = Partial<Omit<QSOInsert, RadioField>> & {
-	[K in RadioField]?: QSOInsert[K] | null;
+export type QSOUpdate = {
+	[K in Exclude<keyof QSOInsert, 'profile_id'>]?:
+		| QSOInsert[K]
+		| (undefined extends QSOInsert[K] ? null : never);
 };
 
 export interface QSOFilter {

@@ -131,6 +131,11 @@ const qso = {
 		rstSent: { INVALID_RST: '发送 RST 无效' },
 		rstRcvd: { INVALID_RST: '接收 RST 无效' },
 		gridSquare: { INVALID_FORMAT: '网格定位格式无效' },
+		numeric: { INVALID_FORMAT: '数值字段必须填写有效数字' },
+		timeOff: {
+			INVALID_FORMAT: '结束时间无效',
+			BEFORE_START: '结束时间不能早于开始时间，跨日通联请选择正确的结束日期'
+		},
 		timeOn: { REQUIRED: '时间为必填项', INVALID_FORMAT: '时间戳格式无效' }
 	}
 } as const;

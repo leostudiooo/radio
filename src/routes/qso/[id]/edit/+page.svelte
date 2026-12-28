@@ -8,7 +8,8 @@
 	import AdminGuard from '$lib/ui/components/AdminGuard.svelte';
 	import { getQSOById, updateQSO, deleteQSO } from '$lib/logic/data/qso';
 	import { runAuthenticated } from '$lib/logic/auth';
-	import type { QSO, QSOInsert, QSOUpdate } from '$lib/logic/types/qso';
+	import { buildQSOUpdate } from '$lib/logic/qso-form';
+	import type { QSO, QSOInsert } from '$lib/logic/types/qso';
 	import QSOForm from '$lib/ui/components/QSOForm.svelte';
 	import LoadingSpinner from '$lib/ui/components/LoadingSpinner.svelte';
 	import EmptyState from '$lib/ui/components/EmptyState.svelte';
@@ -22,21 +23,25 @@
 	let notFound = $state(false);
 	let loadError = $state(false);
 
+	let loadSequence = 0;
 	async function loadQSO() {
+		const request = ++loadSequence;
+		const recordId = id;
 		loading = true;
 		notFound = false;
 		loadError = false;
 		try {
-			const result = await getQSOById(supabase, id);
+			const result = await getQSOById(supabase, recordId);
+			if (request !== loadSequence || recordId !== id) return;
 			if (result) {
 				qso = result;
 			} else {
 				notFound = true;
 			}
 		} catch {
-			loadError = true;
+			if (request === loadSequence) loadError = true;
 		} finally {
-			loading = false;
+			if (request === loadSequence) loading = false;
 		}
 	}
 
@@ -46,21 +51,17 @@
 
 	async function handleSubmit(data: QSOInsert, signal?: AbortSignal) {
 		try {
-			const { profile_id, ...fields } = data;
-			const update: QSOUpdate = { ...fields };
-			if (data.is_eyeball || qso?.is_eyeball) {
-				for (const key of ['band', 'freq', 'mode', 'rst_sent', 'rst_rcvd'] as const) {
-					if (fields[key] === undefined) update[key] = null;
-				}
-			}
-			void profile_id;
-			await runAuthenticated(
-				supabase,
-				'update QSO',
-				() => updateQSO(supabase, id, update, signal),
-				undefined,
-				signal
-			);
+			if (!qso || qso.id !== id) throw new Error('Missing QSO');
+			const recordId = qso.id;
+			const update = buildQSOUpdate(qso, data);
+			if (Object.keys(update).length)
+				await runAuthenticated(
+					supabase,
+					'update QSO',
+					(operationSignal) => updateQSO(supabase, recordId, update, operationSignal),
+					undefined,
+					signal
+				);
 			toastStore.success(t.qso.qsoSaved);
 			void goto(resolve('/qso'));
 		} catch (err) {
@@ -69,9 +70,17 @@
 		}
 	}
 
-	async function handleDelete() {
+	async function handleDelete(signal: AbortSignal) {
 		try {
-			await runAuthenticated(supabase, 'delete QSO', () => deleteQSO(supabase, id));
+			if (!qso || qso.id !== id) throw new Error('Missing QSO');
+			const recordId = qso.id;
+			await runAuthenticated(
+				supabase,
+				'delete QSO',
+				(operationSignal) => deleteQSO(supabase, recordId, operationSignal),
+				undefined,
+				signal
+			);
 			toastStore.success(t.common.success);
 			void goto(resolve('/qso'));
 		} catch (error) {

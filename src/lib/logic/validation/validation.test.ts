@@ -197,3 +197,27 @@ describe('Eyeball validation boundary', () => {
 		});
 	});
 });
+
+describe('QSO end time', () => {
+	it.each(['2026-01-15', '2026-02-30T11:00:00Z', '2026-01-15T12:00'])(
+		'rejects malformed %s',
+		(time_off) => {
+			expect(validateQSO(createQSO({ time_off })).errors).toContainEqual({
+				field: 'timeOff',
+				code: 'INVALID_FORMAT'
+			});
+		}
+	);
+	it('compares instants including offsets even for Eyeball', () => {
+		expect(
+			validateQSO(createQSO({ is_eyeball: true, time_off: '2026-01-15T20:34:55+08:00' })).errors
+		).toContainEqual({ field: 'timeOff', code: 'BEFORE_START' });
+	});
+	it.each(['2026-01-15T20:34:56+08:00', '2026-01-16T00:10:00Z'])('allows %s', (time_off) => {
+		expect(validateQSO(createQSO({ time_off })).valid).toBe(true);
+	});
+});
+
+it('rejects values that would serialize as a null update', () => {
+	expect(validateQSO(createQSO({ tx_pwr: NaN })).valid).toBe(false);
+});

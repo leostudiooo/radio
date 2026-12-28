@@ -1,4 +1,10 @@
 <script lang="ts">
+	import {
+		composeTimestamp,
+		splitTimestamp,
+		buildQSO,
+		type QSOFormFields
+	} from '$lib/logic/qso-form';
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -56,7 +62,7 @@
 		activeEquipment?: Equipment[];
 		loadCallsignHistory?: (callsign: string, signal?: AbortSignal) => Promise<QSOCallsignHistory>;
 		onsubmit: (data: QSOInsert, signal?: AbortSignal) => Promise<void>;
-		ondelete?: () => Promise<void>;
+		ondelete?: (signal: AbortSignal) => Promise<void>;
 	}
 
 	let {
@@ -117,34 +123,6 @@
 		return initialQuickDefaults(formMode).power;
 	}
 
-	function replaceLocalDate(value: string, newDate: string): string {
-		const current = new Date(value);
-		const [year, month, day] = newDate.split('-').map(Number);
-		const updated = new Date(
-			year,
-			month - 1,
-			day,
-			current.getHours(),
-			current.getMinutes(),
-			current.getSeconds()
-		);
-		return updated.toISOString().slice(0, 19) + 'Z';
-	}
-
-	function replaceLocalTime(value: string, newTime: string): string {
-		const current = new Date(value);
-		const [hours, minutes] = newTime.split(':').map(Number);
-		const updated = new Date(
-			current.getFullYear(),
-			current.getMonth(),
-			current.getDate(),
-			hours,
-			minutes,
-			0
-		);
-		return updated.toISOString().slice(0, 19) + 'Z';
-	}
-
 	const bandOptions = BANDS.map((b) => ({ value: b, label: b }));
 	const modeOptions = MODES.map((m) => ({ value: m, label: m }));
 	const contOptions = CONTINENTS.map((c) => ({ value: c, label: c }));
@@ -182,32 +160,14 @@
 	let rstRcvd = $state(initialRST());
 	let isEyeball = $state(false);
 
-	let datePart = $derived.by(() => {
-		if (!settingsStore.useLocalTime) return timeOn.slice(0, 10);
-		const d = new Date(timeOn);
-		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-	});
-	let timePart = $derived.by(() => {
-		if (!settingsStore.useLocalTime) return timeOn.slice(11, 16);
-		const d = new Date(timeOn);
-		return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-	});
-
-	function handleDateChange(newDate: string) {
-		if (!settingsStore.useLocalTime) {
-			timeOn = `${newDate}T${timePart}:00Z`;
-		} else {
-			timeOn = replaceLocalDate(timeOn, newDate);
-		}
+	const start = $derived(splitTimestamp(timeOn, settingsStore.useLocalTime));
+	function handleDateChange(date: string) {
+		timeOn = composeTimestamp(date, start.time, settingsStore.useLocalTime);
 		saved = false;
 	}
 
-	function handleTimeChange(newTime: string) {
-		if (!settingsStore.useLocalTime) {
-			timeOn = `${datePart}T${newTime}:00Z`;
-		} else {
-			timeOn = replaceLocalTime(timeOn, newTime);
-		}
+	function handleTimeChange(time: string) {
+		timeOn = composeTimestamp(start.date, time, settingsStore.useLocalTime);
 		saved = false;
 	}
 
@@ -263,46 +223,10 @@
 	let submitController: AbortController | null = null;
 	let submitRequestId = 0;
 
-	interface QSOFormDraft {
+	interface QSOFormDraft extends QSOFormFields {
 		logMode: LogMode;
-		callsign: string;
-		timeOn: string;
-		timeOff: string;
-		band: string;
-		freq: string;
-		qsoMode: string;
-		rstSent: string;
-		rstRcvd: string;
-		isEyeball: boolean;
-		optName: string;
-		optQth: string;
-		optGrid: string;
-		optPower: string;
-		optComment: string;
-		optPropMode: string;
 		quickMyRig: string;
 		quickMyAntenna: string;
-		optSubmode: string;
-		optSatName: string;
-		optOperator: string;
-		optLatitude: string;
-		optLongitude: string;
-		optAntAz: string;
-		optAntEl: string;
-		optDistance: string;
-		optDxcc: string;
-		optCountry: string;
-		optCqZone: string;
-		optItuZone: string;
-		optCont: string;
-		optQslSent: string;
-		optQslSentVia: string;
-		optQslRcvd: string;
-		optQslRcvdVia: string;
-		optLotwQslSent: string;
-		optLotwQslRcvd: string;
-		optEqslQslSent: string;
-		optEqslQslRcvd: string;
 	}
 
 	function getDraftStore() {
@@ -459,7 +383,7 @@
 		try {
 			const draft = getDraftStore().load();
 			if (draft) {
-				applyDraft(draft);
+				applyDraft({ ...collectDraft(), ...draft });
 				draftRestored = true;
 			}
 			if (rebuild) formEpoch += 1;
@@ -480,6 +404,7 @@
 	}
 
 	onMount(() => {
+		if (formMode === 'edit' && initialData) populateForm(initialData);
 		restoreDraft(false);
 		applyQuickStationPreferences();
 		draftReady = true;
@@ -510,39 +435,16 @@
 		};
 	});
 
-	let datePartOff = $derived.by(() => {
-		if (!timeOff) return '';
-		if (!settingsStore.useLocalTime) return timeOff.slice(0, 10);
-		const d = new Date(timeOff);
-		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-	});
-	let timePartOff = $derived.by(() => {
-		if (!timeOff) return '';
-		if (!settingsStore.useLocalTime) return timeOff.slice(11, 16);
-		const d = new Date(timeOff);
-		return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-	});
-
-	function handleDateOffChange(newDate: string) {
-		if (!timeOff) {
-			timeOff = `${newDate}T00:00:00Z`;
-		} else if (!settingsStore.useLocalTime) {
-			timeOff = `${newDate}T${timePartOff}:00Z`;
-		} else {
-			timeOff = replaceLocalDate(timeOff, newDate);
-		}
+	const end = $derived(splitTimestamp(timeOff, settingsStore.useLocalTime));
+	function handleDateOffChange(date: string) {
+		timeOff = date ? composeTimestamp(date, end.time || '00:00', settingsStore.useLocalTime) : '';
 		saved = false;
 	}
 
-	function handleTimeOffChange(newTime: string) {
-		if (!timeOff) {
-			const today = new Date().toISOString().slice(0, 10);
-			timeOff = `${today}T${newTime}:00Z`;
-		} else if (!settingsStore.useLocalTime) {
-			timeOff = `${datePartOff}T${newTime}:00Z`;
-		} else {
-			timeOff = replaceLocalTime(timeOff, newTime);
-		}
+	function handleTimeOffChange(time: string) {
+		timeOff = time
+			? composeTimestamp(end.date || start.date, time, settingsStore.useLocalTime)
+			: '';
 		saved = false;
 	}
 
@@ -822,56 +724,6 @@
 		saved = false;
 	}
 
-	function composeQuickComment(): string {
-		return optComment.trim();
-	}
-
-	function buildFormData(): QSOInsert {
-		const normalizedTimeOn = timeOn.includes('T')
-			? timeOn
-			: `${timeOn.replace(/\//g, '-')}T00:00:00Z`;
-
-		return {
-			profile_id: profileId,
-			callsign: callsign.trim().toUpperCase(),
-			time_on: normalizedTimeOn,
-			time_off: timeOff || undefined,
-			band: band.trim() || undefined,
-			freq: freq.trim() ? Number(freq) : undefined,
-			mode: qsoMode.trim() || undefined,
-			rst_sent: rstSent || undefined,
-			rst_rcvd: rstRcvd || undefined,
-			is_eyeball: isEyeball,
-			name: optName || undefined,
-			qth: optQth || undefined,
-			grid_square: optGrid || undefined,
-			tx_pwr: optPower ? parseInt(optPower, 10) : undefined,
-			comment: composeQuickComment() || undefined,
-			prop_mode: optPropMode || undefined,
-			submode: optSubmode || undefined,
-			sat_name: optSatName || undefined,
-			operator: optOperator || undefined,
-			latitude: optLatitude ? parseFloat(optLatitude) : undefined,
-			longitude: optLongitude ? parseFloat(optLongitude) : undefined,
-			ant_az: optAntAz ? parseFloat(optAntAz) : undefined,
-			ant_el: optAntEl ? parseFloat(optAntEl) : undefined,
-			distance: optDistance ? parseFloat(optDistance) : undefined,
-			dxcc: optDxcc ? parseInt(optDxcc, 10) : undefined,
-			country: optCountry || undefined,
-			cq_zone: optCqZone ? parseInt(optCqZone, 10) : undefined,
-			itu_zone: optItuZone ? parseInt(optItuZone, 10) : undefined,
-			cont: optCont || undefined,
-			qsl_sent: optQslSent || undefined,
-			qsl_sent_via: optQslSentVia || undefined,
-			qsl_rcvd: optQslRcvd || undefined,
-			qsl_rcvd_via: optQslRcvdVia || undefined,
-			lotw_qsl_sent: optLotwQslSent || undefined,
-			lotw_qsl_rcvd: optLotwQslRcvd || undefined,
-			eqsl_qsl_sent: optEqslQslSent || undefined,
-			eqsl_qsl_rcvd: optEqslQslRcvd || undefined
-		};
-	}
-
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
 		if (submitting) return;
@@ -879,7 +731,7 @@
 		submitError = '';
 		saved = false;
 
-		const data = buildFormData();
+		const data = buildQSO(profileId, collectDraft());
 		const result = validateQSO(data);
 		if (!result.valid) {
 			errors = result.errors;
@@ -953,12 +805,6 @@
 	}
 
 	$effect(() => {
-		if (formMode === 'edit' && initialData) {
-			populateForm(initialData);
-		}
-	});
-
-	$effect(() => {
 		if (formMode !== 'create' || logMode !== 'quick' || quickEquipmentDefaultsApplied) return;
 		if (activeRigOptions.length === 0 && activeAntennaOptions.length === 0) return;
 
@@ -1021,13 +867,28 @@
 		optEqslQslSent = '';
 		optEqslQslRcvd = '';
 		timeOn = utcNow();
+		draftRestored = false;
+		submitError = '';
 		errors = [];
 		saved = false;
 	}
 
 	async function handleDeleteConfirm() {
-		await ondelete?.();
-		clearDraft();
+		if (!ondelete || submitting) return;
+		submitting = true;
+		const requestId = ++submitRequestId;
+		submitController = new AbortController();
+		try {
+			await ondelete(submitController.signal);
+			if (requestId !== submitRequestId) return;
+			saved = true;
+			clearDraft();
+		} finally {
+			if (requestId === submitRequestId) {
+				submitting = false;
+				submitController = null;
+			}
+		}
 	}
 
 	const numericType = $derived(formMode === 'create' ? 'number' : 'text');
@@ -1147,7 +1008,7 @@
 
 					<FormDate
 						label={t.qso.date}
-						value={datePart}
+						value={start.date}
 						required={true}
 						onchange={handleDateChange}
 					/>
@@ -1156,7 +1017,7 @@
 						<div class="min-w-0 flex-1">
 							<FormTime
 								label={t.qso.time}
-								value={timePart}
+								value={start.time}
 								required={true}
 								onchange={handleTimeChange}
 							/>
@@ -1365,21 +1226,21 @@
 
 					<FormDate
 						label={t.qso.date}
-						value={datePart}
+						value={start.date}
 						required={true}
 						onchange={handleDateChange}
 					/>
 
 					<FormTime
 						label={t.qso.time}
-						value={timePart}
+						value={start.time}
 						required={true}
 						onchange={handleTimeChange}
 					/>
 
-					<FormDate label={t.qso.dateOff} value={datePartOff} onchange={handleDateOffChange} />
+					<FormDate label={t.qso.dateOff} value={end.date} onchange={handleDateOffChange} />
 
-					<FormTime label={t.qso.timeOff} value={timePartOff} onchange={handleTimeOffChange} />
+					<FormTime label={t.qso.timeOff} value={end.time} onchange={handleTimeOffChange} />
 
 					{#if isEyeball}
 						{@render eyeballFields()}

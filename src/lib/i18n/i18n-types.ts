@@ -265,6 +265,8 @@ export type BaseTranslation = {
 			rstSent: { INVALID_RST?: string };
 			rstRcvd: { INVALID_RST?: string };
 			gridSquare: { INVALID_FORMAT?: string };
+			numeric: { INVALID_FORMAT: string };
+			timeOff: { INVALID_FORMAT: string; BEFORE_START: string };
 			timeOn: { REQUIRED?: string; INVALID_FORMAT?: string };
 		};
 	};

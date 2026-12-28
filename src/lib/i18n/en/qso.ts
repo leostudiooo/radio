@@ -131,6 +131,11 @@ const qso = {
 		rstSent: { INVALID_RST: 'Invalid RST sent' },
 		rstRcvd: { INVALID_RST: 'Invalid RST received' },
 		gridSquare: { INVALID_FORMAT: 'Invalid grid square' },
+		numeric: { INVALID_FORMAT: 'Enter valid numbers in numeric fields.' },
+		timeOff: {
+			INVALID_FORMAT: 'Invalid end time',
+			BEFORE_START: 'End time cannot precede start time. Check the end date for overnight contacts.'
+		},
 		timeOn: { REQUIRED: 'Timestamp is required', INVALID_FORMAT: 'Invalid timestamp format' }
 	}
 } as const;

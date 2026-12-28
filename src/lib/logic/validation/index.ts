@@ -25,10 +25,12 @@ function normalize(value: string): string {
 }
 
 function hasValue(value: string | number | undefined): boolean {
-	return value !== undefined && value !== '';
+	return value != null && value !== '';
 }
 
 function isValidISOTimestamp(value: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/.test(value))
+		return false;
 	const parsed = parseISO(value);
 	return dfnsIsValid(parsed);
 }
@@ -137,12 +139,29 @@ export function validateQSO(qso: QSOInsert): ValidationResult {
 		errors.push({ field: 'timeOn', code: 'INVALID_FORMAT' });
 	}
 
+	if (qso.time_off != null) {
+		if (!isValidISOTimestamp(qso.time_off)) {
+			errors.push({ field: 'timeOff', code: 'INVALID_FORMAT' });
+		} else if (isValidISOTimestamp(qso.time_on) && parseISO(qso.time_off) < parseISO(qso.time_on)) {
+			errors.push({ field: 'timeOff', code: 'BEFORE_START' });
+		}
+	}
+
 	if (!qso.is_eyeball && !hasValue(qso.band) && !hasValue(qso.freq)) {
 		errors.push({ field: 'band', code: 'REQUIRED' });
 	}
 
 	if (qso.freq != null && (!Number.isFinite(qso.freq) || qso.freq <= 0)) {
 		errors.push({ field: 'freq', code: 'INVALID_FORMAT' });
+	}
+
+	// JSON would serialize non-finite numbers as null, silently clearing stored fields.
+	if (
+		Object.entries(qso).some(
+			([key, value]) => key !== 'freq' && typeof value === 'number' && !Number.isFinite(value)
+		)
+	) {
+		errors.push({ field: 'numeric', code: 'INVALID_FORMAT' });
 	}
 
 	if (qso.grid_square && !validateGridSquare(qso.grid_square)) {
