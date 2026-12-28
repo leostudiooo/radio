@@ -57,3 +57,17 @@ QSL 验证码的权限模型、Supabase Advisor 告警解释和泄露处置流�
 ## 部署
 
 `pnpm build` 后部署到 Cloudflare Pages,Functions 随仓库自动走。
+
+## 构建和验证
+
+提交前运行 `pnpm check`、`pnpm lint`、`pnpm test` 和 `pnpm build`。GitHub Actions 使用占位配置检查构建，不连接生产数据库。Cloudflare Pages 需要检出 wterm 子模块，构建目录 `build/` 不纳入版本控制。
+
+### 同源字体
+
+浏览器从本站的 `/fonts/` 加载字体。构建脚本根据中文字符集和字体版本选择子集，优先使用已有文件。没有匹配的子集和字体源时，使用仓库内的备用子集并给出提示，新增字符由系统字体补齐。
+
+更新中文文案后，可以通过环境变量指定包含 SourceHanSansCN-Regular.otf、SourceHanSansCN-Medium.otf 和 SourceHanSansCN-Bold.otf 的 2.004 字体目录，运行 `FONT_SOURCE_DIR=/path/to/CN pnpm build`。提交新生成的子集及 `src/lib/generated/fonts.css`，并同步更新脚本的备用版本。已配置 Wrangler 的构建环境也可设置 `FONT_REFRESH_R2=1` 复用 R2 缓存。兼容旧的 `PUBLIC_CJK_FONT_ASSET_ORIGIN` 开关。
+
+### 数据库验证
+
+在本地 Supabase 上应用迁移后，使用 psql 开启 `ON_ERROR_STOP` 执行 `supabase/tests/station_writes_test.sql`，检查角色和所有权、时间顺序、QSL 状态映射及公开确认权限。部署应用不会自动应用数据库迁移。

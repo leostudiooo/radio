@@ -10,7 +10,7 @@ Pure TypeScript business logic — NO Svelte/UI/browser dependencies. Enforced b
 | Add QSL CRUD operation         | `data/qsl.ts`         | Same pattern as qso.ts                      |
 | Add equipment CRUD             | `data/equipment.ts`   | Same pattern as qso.ts                      |
 | Add ADIF field mapping         | `adif/fields.ts`      | `ADIF_TO_DB_MAP` / `DB_TO_ADIF_MAP`         |
-| Parse ADIF file                | `adif/parser.ts`      | Returns QSOInsert[]                         |
+| Parse ADIF file                | `adif/parser.ts`      | Use parseADIFWithReport for previews        |
 | Export to ADIF                 | `adif/exporter.ts`    | Takes QSO[], returns string                 |
 | Add/edit domain type           | `types/qso.ts`        | Interfaces + const enums (`BANDS`, `MODES`) |
 | Add validation rule            | `validation/index.ts` | Callsign, grid, band, RST validators        |
@@ -37,6 +37,6 @@ Pure TypeScript business logic — NO Svelte/UI/browser dependencies. Enforced b
 
 - Callsign regex: `/^[A-Z0-9]{1,3}\d[A-Z0-9]{1,4}(?:\/(?:P|M|MM))?$/`
 - Grid square: 4 or 6 character Maidenhead locator (`/[A-R]{2}\d{2}(?:[A-X]{2})?/`)
-- RST validation differs by mode: phone modes (SSB/FM/AM) allow 2-digit, CW/digital requires 3-digit
+- Use validateRST for mode-specific reports. Eyeball contacts allow custom values.
 - ADIF field mappings in `adif/fields.ts` translate between ADIF tags and DB column names
 - `is_eyeball: boolean` on QSO — when true, band/freq are optional (face-to-face contacts)

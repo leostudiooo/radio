@@ -54,12 +54,6 @@ function stationSiteFsManifestPlugin(): Plugin {
 	let routesRoot = '';
 	let server: ViteDevServer | null = null;
 
-	const loadEntries = () => {
-		const files = collectRouteFiles(routesRoot);
-
-		return createSiteFSEntries(files, routesRoot);
-	};
-
 	return {
 		name: 'station-site-fs-manifest',
 		enforce: 'pre',
@@ -74,8 +68,9 @@ function stationSiteFsManifestPlugin(): Plugin {
 		load(id) {
 			if (id !== RESOLVED_STATION_SITE_FS_VIRTUAL_ID) return null;
 
-			const entries = loadEntries();
-			for (const file of collectRouteFiles(routesRoot)) {
+			const files = collectRouteFiles(routesRoot);
+			const entries = createSiteFSEntries(files, routesRoot);
+			for (const file of files) {
 				this.addWatchFile(file);
 			}
 
@@ -101,11 +96,6 @@ function stationStaticFsPlugin(): Plugin {
 	let staticRoot = '';
 	let server: ViteDevServer | null = null;
 
-	const loadEntries = () => {
-		const files = collectStaticFiles(staticRoot);
-		return createStaticFSEntries(files, staticRoot);
-	};
-
 	return {
 		name: 'station-static-fs-manifest',
 		enforce: 'pre',
@@ -120,8 +110,9 @@ function stationStaticFsPlugin(): Plugin {
 		load(id) {
 			if (id !== RESOLVED_STATION_STATIC_FS_VIRTUAL_ID) return null;
 
-			const entries = loadEntries();
-			for (const file of collectStaticFiles(staticRoot)) {
+			const files = collectStaticFiles(staticRoot);
+			const entries = createStaticFSEntries(files, staticRoot);
+			for (const file of files) {
 				this.addWatchFile(file);
 			}
 
